@@ -109,6 +109,7 @@ def check_consistency(storage: Storage) -> ConsistencyReport:
             )
 
     issues.extend(_submission_status_drift(storage))
+    issues.extend(_evidence_files(storage))
 
     member_count = len(frames["team_members"])
     if member_count > MAX_TEAM_MEMBERS:
@@ -161,6 +162,41 @@ def _submission_status_drift(storage: Storage) -> list[ConsistencyIssue]:
                         f"'{desired['submission_status'].value}' according to the submissions table."
                     ),
                     record_id=candidate.id,
+                )
+            )
+    return issues
+
+
+def _evidence_files(storage: Storage) -> list[ConsistencyIssue]:
+    """Stored evidence files that are missing, and folders whose evidence record is gone."""
+    issues: list[ConsistencyIssue] = []
+    root = storage.settings.data_dir / "evidence_files"
+    frame = storage.evidence.view().frame
+    for record_id, reference in zip(frame["id"], frame["file_reference"]):
+        if reference.startswith("evidence_files/") and not (storage.settings.data_dir / reference).is_file():
+            issues.append(
+                ConsistencyIssue(
+                    severity="warning",
+                    table="evidence",
+                    code="missing_evidence_file",
+                    message=f"Attached file '{reference}' is missing from the data folder.",
+                    record_id=record_id or None,
+                )
+            )
+    if root.is_dir():
+        known = set(frame["id"])
+        orphans = sorted(p.name for p in root.iterdir() if p.is_dir() and p.name not in known and any(p.iterdir()))
+        if orphans:
+            issues.append(
+                ConsistencyIssue(
+                    severity="info",
+                    table="evidence",
+                    code="orphan_evidence_files",
+                    message=(
+                        f"{len(orphans)} evidence folder(s) have no evidence record (kept on disk after deletion): "
+                        + ", ".join(orphans[:20])
+                        + ("…" if len(orphans) > 20 else "")
+                    ),
                 )
             )
     return issues

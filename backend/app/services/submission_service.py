@@ -7,6 +7,7 @@ competition form; nothing here talks to the competition website.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any
 
 from app.models.common import now
@@ -17,7 +18,7 @@ from app.schemas.submissions import SubmissionCreate, SubmissionStatusUpdate, Su
 from app.services.activity_service import log_activity
 from app.services.csv_storage import Storage
 from app.services.duplicate_detector import find_matches
-from app.services.errors import BusinessRuleError, ConflictError, RecordNotFoundError
+from app.services.errors import BusinessRuleError, ConflictError, RecordNotFoundError, ensure_unchanged
 from app.services.query import filter_frame, page_slice, sort_frame
 from app.services.scoring_engine import ScoreSummary, compute_score
 from app.services.url_normalizer import normalize_url
@@ -106,8 +107,11 @@ def create_submission(storage: Storage, data: SubmissionCreate, actor: str, allo
     return submission
 
 
-def update_submission(storage: Storage, submission_id: str, data: SubmissionUpdate, actor: str) -> Submission:
-    return _apply(storage, get_submission(storage, submission_id), partial_changes(data, Submission), actor)
+def update_submission(
+    storage: Storage, submission_id: str, data: SubmissionUpdate, actor: str, expected_updated_at: datetime | None = None
+) -> Submission:
+    current = get_submission(storage, submission_id)
+    return _apply(storage, current, partial_changes(data, Submission), actor, expected_updated_at)
 
 
 def update_status(storage: Storage, submission_id: str, data: SubmissionStatusUpdate, actor: str) -> Submission:
@@ -166,8 +170,11 @@ def derive_candidate_submission(linked: Iterable[Submission]) -> dict[str, Any]:
 
 # ------------------------------------------------------------------- helpers
 
-def _apply(storage: Storage, current: Submission, changes: dict[str, Any], actor: str) -> Submission:
+def _apply(
+    storage: Storage, current: Submission, changes: dict[str, Any], actor: str, expected_updated_at: datetime | None = None
+) -> Submission:
     if not changes:
+        ensure_unchanged(current.updated_at, expected_updated_at, current)
         return current
     normalized = normalize_url(changes.get("submitted_url", current.submitted_url)).normalized
     if "candidate_id" in changes:
@@ -179,7 +186,11 @@ def _apply(storage: Storage, current: Submission, changes: dict[str, Any], actor
     if status_changed:
         changes.setdefault("status_updated_at", now())
 
-    updated: Submission = storage.submissions.update(current.id, changes)  # type: ignore[assignment]
+    with storage.submissions.locked():
+        if expected_updated_at is not None:
+            fresh = get_submission(storage, current.id)  # check and write under one lock
+            ensure_unchanged(fresh.updated_at, expected_updated_at, fresh)
+        updated: Submission = storage.submissions.update(current.id, changes)  # type: ignore[assignment]
     for candidate_id in {current.candidate_id, updated.candidate_id} - {""}:
         sync_candidate(storage, candidate_id)
 

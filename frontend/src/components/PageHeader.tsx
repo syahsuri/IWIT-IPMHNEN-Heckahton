@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { usePageTitle } from "@/hooks/usePageTitle";
+
 export function PageHeader({
   title,
   description,
@@ -9,6 +11,7 @@ export function PageHeader({
   description?: ReactNode;
   actions?: ReactNode;
 }) {
+  usePageTitle(title);
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">

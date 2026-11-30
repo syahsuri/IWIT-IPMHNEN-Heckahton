@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query, Response, status
 
-from app.dependencies import ActorDep, StorageDep
+from app.dependencies import ActorDep, ExpectedVersionDep, StorageDep
 from app.models.enums import EvidenceQuality, InternalStatus, Priority, SubmissionStatus
 from app.models.evidence import Evidence
 from app.schemas.candidates import (
@@ -87,9 +87,14 @@ def get_candidate(candidate_id: str, storage: StorageDep):
 
 @router.patch("/{candidate_id}", response_model=CandidateOut)
 def update_candidate(
-    candidate_id: str, body: CandidateUpdate, storage: StorageDep, actor: ActorDep, allow_duplicate: bool = ALLOW_DUPLICATE
+    candidate_id: str,
+    body: CandidateUpdate,
+    storage: StorageDep,
+    actor: ActorDep,
+    expected: ExpectedVersionDep,
+    allow_duplicate: bool = ALLOW_DUPLICATE,
 ):
-    return candidate_service.update_candidate(storage, candidate_id, body, actor, allow_duplicate)
+    return candidate_service.update_candidate(storage, candidate_id, body, actor, allow_duplicate, expected)
 
 
 @router.delete("/{candidate_id}", status_code=status.HTTP_204_NO_CONTENT)

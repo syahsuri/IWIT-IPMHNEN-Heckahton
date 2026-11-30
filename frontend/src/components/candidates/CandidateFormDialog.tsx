@@ -107,7 +107,12 @@ export function CandidateFormDialog({
     mutationFn: ({ allowDuplicate }) => {
       const input = toInput(form);
       if (!candidate) return api.candidates.create(input, allowDuplicate);
-      return api.candidates.update(candidate.id, changedFields(input, toInput(initialState(candidate, actor))), allowDuplicate);
+      return api.candidates.update(
+        candidate.id,
+        changedFields(input, toInput(initialState(candidate, actor))),
+        allowDuplicate,
+        candidate.updated_at,
+      );
     },
     onSuccess: (saved) => {
       invalidate();
@@ -252,9 +257,23 @@ export function CandidateFormDialog({
           </FormField>
 
           {generalError && (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              {generalError}
-            </p>
+            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              <p>{generalError}</p>
+              {isApiError(save.error, "edit_conflict") && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="mt-2"
+                  onClick={() => {
+                    invalidate();
+                    onOpenChange(false);
+                  }}
+                >
+                  Load latest and close
+                </Button>
+              )}
+            </div>
           )}
         </form>
 

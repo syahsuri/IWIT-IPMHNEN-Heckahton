@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
+from datetime import datetime
 
 from app.models.candidate import Candidate
 from app.models.enums import EvidenceQuality, InternalStatus, Priority, SubmissionStatus
@@ -29,7 +30,7 @@ from app.services.duplicate_detector import (
     duplicate_groups,
     find_matches,
 )
-from app.services.errors import BusinessRuleError, ConflictError, RecordNotFoundError
+from app.services.errors import BusinessRuleError, ConflictError, RecordNotFoundError, ensure_unchanged
 from app.services.query import filter_frame, page_slice, sort_frame
 from app.services.url_normalizer import normalize_url
 
@@ -57,8 +58,46 @@ def list_candidates(
 ) -> Page[CandidateOut]:
     view = storage.candidates.view()
     annotations = duplicate_annotations(view.models)
-    frame = filter_frame(
+    frame = _select(
         view.frame,
+        annotations,
+        search=search,
+        category=category,
+        researcher=researcher,
+        internal_status=internal_status,
+        submission_status=submission_status,
+        priority=priority,
+        evidence_quality=evidence_quality,
+        duplicates_only=duplicates_only,
+    )
+    frame = sort_frame(frame, sort, order)
+    items = [_out(view.models[i], annotations) for i in page_slice(frame, page, page_size).index]
+    return Page[CandidateOut].build(items, len(frame), page, page_size)
+
+
+def filtered_candidates(storage: Storage, **filters) -> list[Candidate]:
+    """All candidates matching the list filters, oldest first (for exports)."""
+    view = storage.candidates.view()
+    frame = _select(view.frame, duplicate_annotations(view.models), **filters)
+    frame = sort_frame(frame, "created_at", "asc")
+    return [view.models[i] for i in frame.index]  # type: ignore[misc]
+
+
+def _select(
+    frame,
+    annotations: dict[str, DuplicateInfo],
+    *,
+    search: str | None = None,
+    category: Iterable[str] | None = None,
+    researcher: Iterable[str] | None = None,
+    internal_status: Iterable[InternalStatus] | None = None,
+    submission_status: Iterable[SubmissionStatus] | None = None,
+    priority: Iterable[Priority] | None = None,
+    evidence_quality: Iterable[EvidenceQuality] | None = None,
+    duplicates_only: bool = False,
+):
+    frame = filter_frame(
+        frame,
         {
             "category": category,
             "researcher": researcher,
@@ -72,9 +111,7 @@ def list_candidates(
     )
     if duplicates_only:
         frame = frame[frame["id"].isin([i for i, info in annotations.items() if info.is_duplicate])]
-    frame = sort_frame(frame, sort, order)
-    items = [_out(view.models[i], annotations) for i in page_slice(frame, page, page_size).index]
-    return Page[CandidateOut].build(items, len(frame), page, page_size)
+    return frame
 
 
 def get_candidate(storage: Storage, candidate_id: str) -> Candidate:
@@ -145,11 +182,17 @@ def create_candidate(storage: Storage, data: CandidateCreate, actor: str, allow_
 
 
 def update_candidate(
-    storage: Storage, candidate_id: str, data: CandidateUpdate, actor: str, allow_duplicate: bool = False
+    storage: Storage,
+    candidate_id: str,
+    data: CandidateUpdate,
+    actor: str,
+    allow_duplicate: bool = False,
+    expected_updated_at: datetime | None = None,
 ) -> CandidateOut:
     current = get_candidate(storage, candidate_id)
     changes = partial_changes(data, Candidate)
     if not changes:
+        ensure_unchanged(current.updated_at, expected_updated_at, candidate_out(storage, current))
         return candidate_out(storage, current)
     if "internal_status" in changes:
         require_evidence(
@@ -159,6 +202,9 @@ def update_candidate(
             _evidence_counts(storage)[candidate_id],
         )
     with storage.candidates.locked():
+        if expected_updated_at is not None:
+            fresh = get_candidate(storage, candidate_id)  # re-read under the lock: check and write are atomic
+            ensure_unchanged(fresh.updated_at, expected_updated_at, candidate_out(storage, fresh))
         if "original_url" in changes and not allow_duplicate:
             normalized = normalize_url(changes["original_url"]).normalized
             if normalized != current.normalized_url:

@@ -1,4 +1,9 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
+
+// Pages are lazy-loaded; with every test file running in parallel the first render of a
+// page chunk can take longer than Testing Library's 1 s default.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom lacks these browser APIs used by Recharts / Radix.
 class ResizeObserverStub {

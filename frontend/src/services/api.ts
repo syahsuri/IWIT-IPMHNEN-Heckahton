@@ -1,19 +1,29 @@
 import type {
   ActivityLog,
   ApiErrorBody,
+  BackupInfo,
   BulkUpdateResult,
   Candidate,
   CandidateBulkChanges,
   CandidateDetail,
   CandidateFacets,
   CandidateInput,
+  ConsistencyReport,
   Dashboard,
   Evidence,
   EvidenceInput,
   HealthResponse,
+  ImportPreview,
+  ImportResult,
   Page,
+  RepairAction,
+  ReportInfo,
   ResearchSource,
   ResearchSourceInput,
+  ScoreSummary,
+  StatusDecision,
+  Submission,
+  SubmissionInput,
   SystemInfo,
   TeamMember,
   TeamMemberInput,
@@ -87,6 +97,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 const enc = encodeURIComponent;
 const dupFlag = (allowDuplicate?: boolean) => (allowDuplicate ? "?allow_duplicate=true" : "");
 const qs = (params?: URLSearchParams) => (params && params.toString() ? `?${params}` : "");
+const versionHeader = (expectedUpdatedAt?: string): HeadersInit | undefined =>
+  expectedUpdatedAt ? { "X-Expected-Updated-At": expectedUpdatedAt } : undefined;
 
 export const api = {
   health: () => request<HealthResponse>("/health"),
@@ -97,8 +109,13 @@ export const api = {
     get: (id: string) => request<CandidateDetail>(`/candidates/${enc(id)}`),
     create: (body: CandidateInput, allowDuplicate?: boolean) =>
       request<Candidate>(`/candidates${dupFlag(allowDuplicate)}`, { method: "POST", json: body }),
-    update: (id: string, body: Partial<CandidateInput>, allowDuplicate?: boolean) =>
-      request<Candidate>(`/candidates/${enc(id)}${dupFlag(allowDuplicate)}`, { method: "PATCH", json: body }),
+    /** ``expectedUpdatedAt``: the version the user edited; the server refuses (409) if it changed since. */
+    update: (id: string, body: Partial<CandidateInput>, allowDuplicate?: boolean, expectedUpdatedAt?: string) =>
+      request<Candidate>(`/candidates/${enc(id)}${dupFlag(allowDuplicate)}`, {
+        method: "PATCH",
+        json: body,
+        headers: versionHeader(expectedUpdatedAt),
+      }),
     remove: (id: string) => request<void>(`/candidates/${enc(id)}`, { method: "DELETE" }),
     bulk: (ids: string[], changes: CandidateBulkChanges) =>
       request<BulkUpdateResult>("/candidates/bulk", { method: "PATCH", json: { ids, changes } }),
@@ -117,6 +134,17 @@ export const api = {
     },
     fileUrl: (id: string) => `/api/evidence/${enc(id)}/file`,
   },
+  submissions: {
+    list: (params: URLSearchParams) => request<Page<Submission>>(`/submissions${qs(params)}`),
+    create: (body: SubmissionInput, allowDuplicate?: boolean) =>
+      request<Submission>(`/submissions${dupFlag(allowDuplicate)}`, { method: "POST", json: body }),
+    update: (id: string, body: Partial<SubmissionInput>, expectedUpdatedAt?: string) =>
+      request<Submission>(`/submissions/${enc(id)}`, { method: "PATCH", json: body, headers: versionHeader(expectedUpdatedAt) }),
+    setStatus: (id: string, body: StatusDecision) =>
+      request<Submission>(`/submissions/${enc(id)}/status`, { method: "PATCH", json: body }),
+    remove: (id: string) => request<void>(`/submissions/${enc(id)}`, { method: "DELETE" }),
+    score: () => request<ScoreSummary>("/submissions/score"),
+  },
   team: {
     list: () => request<TeamMember[]>("/team"),
     create: (body: TeamMemberInput) => request<TeamMember>("/team", { method: "POST", json: body }),
@@ -132,6 +160,39 @@ export const api = {
   },
   activity: {
     list: (params: URLSearchParams) => request<Page<ActivityLog>>(`/activity${qs(params)}`),
+  },
+  system: {
+    consistency: () => request<ConsistencyReport>("/system/consistency"),
+    backups: (table?: string) => request<BackupInfo[]>(`/system/backups${table ? `?table=${enc(table)}` : ""}`),
+    backupAll: (reason: string) => request<BackupInfo[]>("/system/backups", { method: "POST", json: { reason } }),
+    restore: (backupId: string) => request<{ restored: string; table: string }>("/system/restore", { method: "POST", json: { backup_id: backupId } }),
+    restoreSnapshot: (snapshot: string) =>
+      request<{ snapshot: string; tables: string[] }>("/system/restore-snapshot", { method: "POST", json: { snapshot } }),
+    repair: (actions: RepairAction[]) => request<{ changed: Record<string, number> }>("/system/repair", { method: "POST", json: { actions } }),
+    /** Backup ids are "<table>/<file>"; each part is encoded separately. */
+    backupUrl: (backupId: string) => `/api/system/backups/${backupId.split("/").map(enc).join("/")}`,
+  },
+  reports: {
+    list: () => request<ReportInfo[]>("/reports"),
+    /** Download URL (served as an attachment). Extra params apply candidate filters. */
+    url: (key: string, format: "csv" | "xlsx", filters?: URLSearchParams) => {
+      const params = new URLSearchParams({ format });
+      filters?.forEach((value, name) => params.append(name, value));
+      return `/api/reports/${enc(key)}?${params}`;
+    },
+  },
+  imports: {
+    preview: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<ImportPreview>("/import/candidates/preview", { method: "POST", body: form });
+    },
+    commit: (token: string, includeDuplicates: boolean) =>
+      request<ImportResult>("/import/candidates/commit", {
+        method: "POST",
+        json: { token, include_duplicates: includeDuplicates },
+      }),
+    templateUrl: (format: "csv" | "xlsx") => `/api/import/candidates/template?format=${format}`,
   },
   urls: {
     normalize: (url: string) => request<UrlCheck>("/urls/normalize", { method: "POST", json: { url } }),

@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActivity, useCandidate, useDisplayTimeZone, useInvalidateResearchData } from "@/hooks/queries";
+import { usePageTitle } from "@/hooks/usePageTitle";
 import { INTERNAL_STATUSES } from "@/lib/candidates";
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime, formatDay } from "@/lib/format";
@@ -53,6 +54,7 @@ export default function CandidateDetailPage() {
 }
 
 function CandidateView({ candidate }: { candidate: CandidateDetail }) {
+  usePageTitle(candidate.normalized_url);
   const navigate = useNavigate();
   const timeZone = useDisplayTimeZone();
   const invalidate = useInvalidateResearchData();
@@ -166,7 +168,7 @@ function CandidateView({ candidate }: { candidate: CandidateDetail }) {
 function Card({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="rounded-xl border bg-card p-5 shadow-xs">
+    <section aria-labelledby={id} className="min-w-0 rounded-xl border bg-card p-5 shadow-xs">
       <h2 id={id} className="text-sm font-semibold">
         {title}
       </h2>

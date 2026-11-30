@@ -8,7 +8,7 @@ import { BackendStatus } from "./BackendStatus";
 
 export function Sidebar({ className }: { className?: string }) {
   return (
-    <aside className={cn("flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar", className)}>
+    <aside aria-label="Sidebar" className={cn("flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar", className)}>
       <div className="flex h-14 items-center gap-2.5 px-5">
         <span className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">
           <Radar className="size-4" aria-hidden />

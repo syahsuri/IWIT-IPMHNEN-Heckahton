@@ -1,8 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
 import type { RowSelectionState } from "@tanstack/react-table";
-import { CircleX, Plus, SearchX } from "lucide-react";
+import { CircleX, Download, Plus, SearchX, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { BulkActionBar } from "@/components/candidates/BulkActionBar";
 import { CandidateFormDialog } from "@/components/candidates/CandidateFormDialog";
@@ -12,12 +12,21 @@ import { Pagination } from "@/components/candidates/Pagination";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCandidates, useFacets, useInvalidateResearchData, useTeam } from "@/hooks/queries";
 import {
   activeFilterCount,
   parseQuery,
   toApiParams,
+  toFilterParams,
   toSearchParams,
   type CandidateQuery,
   type SortField,
@@ -25,6 +34,48 @@ import {
 import { errorMessage } from "@/lib/errors";
 import { api, type ApiError } from "@/services/api";
 import type { Candidate } from "@/types/api";
+
+/** Download the candidate dataset; the filtered option uses the list's current filters (all pages). */
+function ExportMenu({ filters, filtered }: { filters: URLSearchParams; filtered: boolean }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline">
+          <Download aria-hidden /> Export
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        {filtered && (
+          <>
+            <DropdownMenuLabel className="text-xs text-muted-foreground">Filtered view</DropdownMenuLabel>
+            <DropdownMenuItem asChild>
+              <a href={api.reports.url("candidates", "xlsx", filters)} download>
+                Filtered view — Excel
+              </a>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <a href={api.reports.url("candidates", "csv", filters)} download>
+                Filtered view — CSV
+              </a>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuLabel className="text-xs text-muted-foreground">All candidates</DropdownMenuLabel>
+        <DropdownMenuItem asChild>
+          <a href={api.reports.url("candidates", "xlsx")} download>
+            Full dataset — Excel
+          </a>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <a href={api.reports.url("candidates", "csv")} download>
+            Full dataset — CSV
+          </a>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 export default function CandidatesPage() {
   const navigate = useNavigate();
@@ -95,9 +146,17 @@ export default function CandidatesPage() {
         title="Candidates"
         description="Websites under investigation. Internal review is the team's own assessment; official status comes from the competition platform."
         actions={
-          <Button onClick={() => openEditor()}>
-            <Plus aria-hidden /> Add candidate
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link to="/candidates/import">
+                <Upload aria-hidden /> Import
+              </Link>
+            </Button>
+            <ExportMenu filters={toFilterParams(query)} filtered={filtered} />
+            <Button onClick={() => openEditor()}>
+              <Plus aria-hidden /> Add candidate
+            </Button>
+          </>
         }
       />
 

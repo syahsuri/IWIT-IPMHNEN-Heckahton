@@ -106,6 +106,16 @@ def test_update_submission_relinks_candidates(client):
     assert candidate(client, beta["id"])["submission_status"] == "Pending"
 
 
+def test_stale_submission_edit_is_rejected(client):
+    sub = create_submission(client)
+    url = f"/api/submissions/{sub['id']}"
+    assert client.patch(url, json={"official_notes": "teammate"}).status_code == 200
+    response = client.patch(url, json={"official_notes": "mine"}, headers={"X-Expected-Updated-At": sub["updated_at"]})
+    assert response.status_code == 409
+    assert response.json()["code"] == "edit_conflict"
+    assert client.get(url).json()["official_notes"] == "teammate"
+
+
 def test_unknown_status_is_rejected(client):
     sub = create_submission(client)
     response = client.patch(f"/api/submissions/{sub['id']}/status", json={"official_status": "Approved"})

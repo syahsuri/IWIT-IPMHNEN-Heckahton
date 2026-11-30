@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query, Response, status
 
-from app.dependencies import ActorDep, StorageDep
+from app.dependencies import ActorDep, ExpectedVersionDep, StorageDep
 from app.models.enums import OfficialStatus
 from app.models.submission import Submission
 from app.schemas.common import Page, SortOrder
@@ -61,8 +61,10 @@ def get_submission(submission_id: str, storage: StorageDep):
 
 
 @router.patch("/{submission_id}", response_model=Submission)
-def update_submission(submission_id: str, body: SubmissionUpdate, storage: StorageDep, actor: ActorDep):
-    return submission_service.update_submission(storage, submission_id, body, actor)
+def update_submission(
+    submission_id: str, body: SubmissionUpdate, storage: StorageDep, actor: ActorDep, expected: ExpectedVersionDep
+):
+    return submission_service.update_submission(storage, submission_id, body, actor, expected)
 
 
 @router.patch("/{submission_id}/status", response_model=Submission)

@@ -202,6 +202,25 @@ describe("CandidatesPage", () => {
     expect(lastList(calls).query.get("sort")).toBe("priority");
   });
 
+  it("exports the current filtered view", async () => {
+    setup({}, "/candidates?category=Phishing&sort=priority");
+    await screen.findByRole("table", { name: "Candidates" });
+    await userEvent.click(screen.getByRole("button", { name: /export/i }));
+    const excel = await screen.findByRole("menuitem", { name: /filtered view.*excel/i });
+    const href = excel.getAttribute("href")!;
+    expect(href.startsWith("/api/reports/candidates?")).toBe(true);
+    const params = new URLSearchParams(href.split("?")[1]);
+    expect(params.get("format")).toBe("xlsx");
+    expect(params.getAll("category")).toEqual(["Phishing"]);
+    expect(params.has("page")).toBe(false);
+    expect(screen.getByRole("menuitem", { name: /full dataset.*csv/i })).toHaveAttribute("href", "/api/reports/candidates?format=csv");
+  });
+
+  it("links to the import page", async () => {
+    setup();
+    expect(await screen.findByRole("link", { name: /import/i })).toHaveAttribute("href", "/candidates/import");
+  });
+
   it("shows an empty state", async () => {
     setup({ "GET /api/candidates": pageOf([], 0) });
     expect(await screen.findByText(/no candidates yet/i)).toBeInTheDocument();

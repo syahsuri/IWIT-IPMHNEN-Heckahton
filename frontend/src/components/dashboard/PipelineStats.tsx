@@ -4,6 +4,8 @@ import type { CandidateCounts } from "@/types/api";
 
 import { StatTile } from "./StatTile";
 
+const candidatesLink = (params: [string, string][]) => `/candidates?${new URLSearchParams(params)}`;
+
 /** The team's own research funnel - internal assessments, not official verdicts. */
 export function PipelineStats({ counts }: { counts: CandidateCounts }) {
   const id = useId();
@@ -21,15 +23,27 @@ export function PipelineStats({ counts }: { counts: CandidateCounts }) {
           label="Internally approved"
           value={counts.internally_approved}
           hint={`Approved or ready (${Math.max(pendingApproval, 0)} not yet queued)`}
+          to={candidatesLink([
+            ["internal_status", "Approved"],
+            ["internal_status", "Ready to Submit"],
+          ])}
         />
-        <StatTile label="Ready to submit" value={counts.ready_to_submit} hint="Queued, not yet submitted" to="/candidates" />
+        <StatTile
+          label="Ready to submit"
+          value={counts.ready_to_submit}
+          hint="Queued, not yet submitted"
+          to={candidatesLink([
+            ["internal_status", "Ready to Submit"],
+            ["submission_status", "Not Submitted"],
+          ])}
+        />
         <StatTile label="Submitted" value={counts.submitted} hint="Candidates with a submission" to="/submissions" />
         <StatTile
           label="Internal duplicates"
           value={counts.internal_duplicate_records}
           hint={`${counts.internal_duplicate_groups} URL group(s) recorded more than once`}
           emphasis={counts.internal_duplicate_records > 0 ? "warning" : undefined}
-          to="/candidates"
+          to={candidatesLink([["duplicates_only", "true"]])}
         />
       </div>
     </section>

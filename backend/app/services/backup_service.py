@@ -17,6 +17,7 @@ from app.utils.atomic import atomic_write_bytes
 _TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _FILE_RE = re.compile(r"^(\d{8}T\d{12}Z)__([a-z0-9\-]{1,40})(?:~\d+)?\.csv$")
 _TS_FORMAT = "%Y%m%dT%H%M%S%fZ"
+_STAMP_RE = re.compile(r"^\d{8}T\d{12}Z$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +28,7 @@ class BackupInfo:
     created_at: datetime
     reason: str
     size: int
+    snapshot: str  # timestamp shared by all tables backed up together
 
 
 class BackupService:
@@ -34,15 +36,22 @@ class BackupService:
         self.root = Path(root)
         self.retention = max(1, retention)
 
-    def create_backup(self, source: Path, table: str, reason: str) -> BackupInfo | None:
-        """Copy ``source`` into the backup store. Returns ``None`` if it does not exist."""
+    @staticmethod
+    def new_stamp() -> str:
+        return datetime.now(timezone.utc).strftime(_TS_FORMAT)
+
+    def create_backup(self, source: Path, table: str, reason: str, stamp: str | None = None) -> BackupInfo | None:
+        """Copy ``source`` into the backup store. Returns ``None`` if it does not exist.
+
+        Pass the same ``stamp`` for several tables to make them one restorable snapshot.
+        """
         source = Path(source)
         if not source.exists():
             return None
         if not _TABLE_RE.match(table):
             raise ValueError(f"Invalid table name for backup: {table!r}")
         slug = _slug(reason)
-        stamp = datetime.now(timezone.utc).strftime(_TS_FORMAT)
+        stamp = stamp if stamp and _STAMP_RE.match(stamp) else self.new_stamp()
         folder = self.root / table
         folder.mkdir(parents=True, exist_ok=True)
         dest = folder / f"{stamp}__{slug}.csv"
@@ -95,6 +104,7 @@ class BackupService:
             created_at=created,
             reason=match.group(2),
             size=path.stat().st_size,
+            snapshot=match.group(1),
         )
 
 

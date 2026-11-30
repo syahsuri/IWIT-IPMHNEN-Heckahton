@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 
@@ -46,6 +47,20 @@ class ConflictError(AppError):
 
     status_code = 409
     code = "conflict"
+
+
+def ensure_unchanged(current_updated_at: datetime, expected: datetime | None, current: Any) -> None:
+    """Raise 409 edit_conflict when the record changed after the client loaded it."""
+    if expected is None:
+        return
+    if expected.tzinfo is None:
+        expected = expected.replace(tzinfo=current_updated_at.tzinfo)
+    if expected != current_updated_at:
+        raise ConflictError(
+            "This record was changed by someone else after you opened it. Reload to see their changes, then edit again.",
+            code="edit_conflict",
+            current=current,
+        )
 
 
 class BusinessRuleError(AppError):

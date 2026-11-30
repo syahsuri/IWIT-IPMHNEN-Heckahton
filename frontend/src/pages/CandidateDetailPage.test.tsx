@@ -162,6 +162,27 @@ describe("CandidateDetailPage", () => {
     expect(patches[0].body).toEqual({ reviewer_notes: "Checked twice" });
   });
 
+  it("refuses to overwrite a teammate's newer edit", async () => {
+    const patches: MockRequest[] = [];
+    setup({
+      "PATCH /api/candidates/CAN-000001": (req: MockRequest) => {
+        patches.push(req);
+        return reply(409, {
+          detail: "This record was changed by someone else after you opened it.",
+          code: "edit_conflict",
+          current: { ...detail, reviewer_notes: "teammate" },
+        });
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit candidate" });
+    await userEvent.type(within(dialog).getByLabelText("Reviewer notes"), "mine");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save candidate" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/changed by someone else/);
+    expect(new Headers(patches[0].init?.headers).get("X-Expected-Updated-At")).toBe(detail.updated_at);
+    expect(within(dialog).getByRole("button", { name: /load latest/i })).toBeInTheDocument();
+  });
+
   it("shows a not-found state", async () => {
     setup({ "GET /api/candidates/CAN-404404": reply(404, { detail: "No candidate", code: "not_found" }) }, "CAN-404404");
     expect(await screen.findByRole("heading", { name: /candidate not found/i })).toBeInTheDocument();

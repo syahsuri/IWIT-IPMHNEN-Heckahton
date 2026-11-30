@@ -3,8 +3,10 @@ import type {
   CandidateDetail,
   Dashboard,
   Evidence,
+  ImportPreview,
   Page,
   ResearchSource,
+  ScoreSummary,
   Submission,
   TeamMember,
 } from "@/types/api";
@@ -108,6 +110,80 @@ export function sourceFixture(overrides: Partial<ResearchSource> = {}): Research
     notes: "",
     active: true,
     created_at: "2026-11-01T09:00:00+07:00",
+    ...overrides,
+  };
+}
+
+export function scoreFixture(overrides: Partial<ScoreSummary> = {}): ScoreSummary {
+  const entry = (id: string, url: string, at: string, status: Submission["official_status"], awarded: number, cumulative: number) => ({
+    id,
+    candidate_id: "",
+    normalized_url: url,
+    submitted_by: "Ani",
+    submitted_at: at,
+    official_status: status,
+    status_updated_at: null,
+    points_awarded: awarded,
+    cumulative_points: cumulative,
+  });
+  return {
+    total_points: 2,
+    total_submissions: 4,
+    valid: 2,
+    pending: 1,
+    rejected: 1,
+    duplicate: 0,
+    duplicate_valid_records: 0,
+    validation_success_rate: 0.6667,
+    counted_submission_ids: ["SUB-000001", "SUB-000003"],
+    last_valid_submission: {
+      id: "SUB-000003",
+      candidate_id: "CAN-000003",
+      normalized_url: "slot-gacor.id",
+      submitted_by: "Budi",
+      submitted_at: "2026-11-29T14:05:09+07:00",
+    },
+    chronology: [
+      entry("SUB-000001", "tokobudi.id", "2026-11-28T09:00:00+07:00", "Valid", 1, 1),
+      entry("SUB-000002", "lain.id", "2026-11-28T10:30:00+07:00", "Rejected", 0, 1),
+      entry("SUB-000003", "slot-gacor.id", "2026-11-29T14:05:09+07:00", "Valid", 1, 2),
+      entry("SUB-000004", "baru.id", "2026-11-30T08:00:00+07:00", "Pending", 0, 2),
+    ],
+    ...overrides,
+  };
+}
+
+export function importPreviewFixture(overrides: Partial<ImportPreview> = {}): ImportPreview {
+  const row = (r: Partial<ImportPreview["rows"][number]>): ImportPreview["rows"][number] => ({
+    row: 2,
+    status: "new",
+    original_url: "",
+    normalized_url: null,
+    values: { category: "Gambling", researcher: "Ani", internal_status: "New", priority: "Medium", evidence_quality: null, discovery_date: null },
+    errors: [],
+    warnings: [],
+    existing_id: null,
+    first_row: null,
+    ...r,
+  });
+  return {
+    token: "0123456789abcdef0123456789abcdef",
+    file_name: "batch.csv",
+    sheet: null,
+    total_rows: 5,
+    counts: { new: 2, duplicate_existing: 1, duplicate_in_file: 1, invalid: 1 },
+    columns: [
+      { column: "Website", field: "original_url", note: "imported" },
+      { column: "Category", field: "category", note: "imported" },
+      { column: "Normalized URL", field: null, note: "ignored: derived — recalculated by IWIT" },
+    ],
+    rows: [
+      row({ row: 2, original_url: "https://www.Baru-Judi.id/", normalized_url: "baru-judi.id" }),
+      row({ row: 3, status: "duplicate_existing", original_url: "tokobudi.id", normalized_url: "tokobudi.id", existing_id: "CAN-000001" }),
+      row({ row: 4, status: "duplicate_in_file", original_url: "baru-judi.id", normalized_url: "baru-judi.id", first_row: 2 }),
+      row({ row: 5, status: "invalid", original_url: "https://localhost/x", errors: [{ field: "original_url", message: "localhost URLs are not allowed." }] }),
+      row({ row: 6, original_url: "siap.id", normalized_url: "siap.id", warnings: ["Researcher 'Ghost' is not a registered team member."] }),
+    ],
     ...overrides,
   };
 }

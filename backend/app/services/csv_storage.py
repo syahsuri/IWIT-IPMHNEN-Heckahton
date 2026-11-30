@@ -125,6 +125,7 @@ class CSVStore:
         self._thread_lock = threading.RLock()
         self._file_lock = FileLock(str(self.lock_path), timeout=lock_timeout)
         self._cache: tuple[tuple[int, int, int], TableSnapshot] | None = None
+        self._memo: dict[tuple[str, ...], CSVModel] = {}
 
     # ------------------------------------------------------------------ locking
 
@@ -224,26 +225,33 @@ class CSVStore:
 
     def update_many(self, record_ids: Iterable[str], changes: dict[str, Any], reason: str = "bulk-update") -> list[CSVModel]:
         """Apply the same changes to several records in one all-or-nothing write."""
-        ids = list(dict.fromkeys(record_ids))
-        changes = self._prepare_changes(changes, None)
+        return self.update_rows({record_id: dict(changes) for record_id in dict.fromkeys(record_ids)}, reason)
+
+    def update_rows(self, changes_by_id: dict[str, dict[str, Any]], reason: str = "bulk-update") -> list[CSVModel]:
+        """Apply per-record changes in one all-or-nothing write (backup taken first).
+
+        An empty change set still re-validates the record, which recomputes derived
+        fields (e.g. normalized URLs) - used by data repairs.
+        """
+        prepared = {record_id: self._prepare_changes(changes, record_id) for record_id, changes in changes_by_id.items()}
         with self.locked():
             snapshot = self._load()
             frame = snapshot.frame.copy()
-            indices = [self._index_of(frame, record_id) for record_id in ids]
+            indices = {record_id: self._index_of(frame, record_id) for record_id in prepared}
             models: list[CSVModel] = []
             errors: list[dict[str, Any]] = []
-            for position, index in enumerate(indices):
-                current = {column: frame.at[index, column] for column in self.spec.columns}
+            for position, (record_id, changes) in enumerate(prepared.items()):
+                current = {column: frame.at[indices[record_id], column] for column in self.spec.columns}
                 try:
                     models.append(self._validate({**current, **changes}, position))
                 except RecordValidationError as exc:
                     errors.extend(exc.errors)
             if errors:
                 raise RecordValidationError(f"Invalid {self.spec.name} update; nothing was saved.", errors)
-            for index, model in zip(indices, models):
+            for model in models:
                 row = model.to_row()
                 for column in self.spec.columns:
-                    frame.at[index, column] = row[column]
+                    frame.at[indices[model.id], column] = row[column]
             if models:
                 self._commit(frame, snapshot, backup_reason=reason)
         return models
@@ -292,18 +300,24 @@ class CSVStore:
             self._commit(frame, snapshot, backup_reason=reason)
         return models
 
-    def backup(self, reason: str) -> BackupInfo | None:
+    def backup(self, reason: str, stamp: str | None = None) -> BackupInfo | None:
         with self.locked():
-            return self._backup(reason)
+            return self._backup(reason, stamp)
 
-    def restore_from(self, source: Path) -> None:
-        """Replace the table with a backup file, after backing up the current file."""
+    def check_restorable(self, source: Path) -> bytes:
+        """Return the backup's bytes if it looks like this table; raise otherwise."""
         data = Path(source).read_bytes()
         probe = self._parse(data)
         if "id" in probe.missing_columns or any(i.kind in {"missing_header", "unrecognized_header"} for i in probe.issues):
             raise StorageError(f"'{Path(source).name}' is not a valid {self.spec.name} backup (no id column).")
+        return data
+
+    def restore_from(self, source: Path, stamp: str | None = None) -> None:
+        """Replace the table with a backup file, after backing up the current file
+        (``stamp`` groups the pre-restore backups of a multi-table restore)."""
+        data = self.check_restorable(source)
         with self.locked():
-            self._backup("pre-restore")
+            self._backup("pre-restore", stamp)
             try:
                 atomic_write_bytes(self.path, data)
             except OSError as exc:
@@ -417,17 +431,28 @@ class CSVStore:
         return TableSnapshot(frame, lines, issues, extra, missing)
 
     def _parsed(self, snapshot: TableSnapshot) -> TableView:
+        """Validate rows into models. Rows whose cells are unchanged since the previous
+        parse reuse their model, so a write only costs validation of the rows it touched."""
         if snapshot.parsed is None:
             models: list[CSVModel] = []
             errors: list[dict[str, Any]] = []
             positions: list[int] = []
-            records = snapshot.frame.to_dict("records")
-            for position, (row, line) in enumerate(zip(records, snapshot.line_numbers)):
-                try:
-                    models.append(self.spec.model.model_validate(row))
-                    positions.append(position)
-                except ValidationError as exc:
-                    errors.append({"id": row.get("id", ""), "line": line, "errors": _format_errors(exc)})
+            memo: dict[tuple[str, ...], CSVModel] = {}
+            columns = self.spec.columns
+            keys = snapshot.frame[columns].itertuples(index=False, name=None)
+            for position, (key, line) in enumerate(zip(keys, snapshot.line_numbers)):
+                model = self._memo.get(key)
+                if model is None:
+                    row = dict(zip(columns, key))
+                    try:
+                        model = self.spec.model.model_validate(row)
+                    except ValidationError as exc:
+                        errors.append({"id": row.get("id", ""), "line": line, "errors": _format_errors(exc)})
+                        continue
+                memo[key] = model
+                models.append(model)
+                positions.append(position)
+            self._memo = memo  # only rows present now; nothing accumulates
             frame = snapshot.frame.iloc[positions].reset_index(drop=True)
             snapshot.parsed = TableView(frame, models, errors)
         return snapshot.parsed
@@ -505,9 +530,9 @@ class CSVStore:
             self._backup(backup_reason)
         self._write(self._to_csv(frame))
 
-    def _backup(self, reason: str) -> BackupInfo | None:
+    def _backup(self, reason: str, stamp: str | None = None) -> BackupInfo | None:
         try:
-            return self.backups.create_backup(self.path, table=self.spec.name, reason=reason)
+            return self.backups.create_backup(self.path, table=self.spec.name, reason=reason, stamp=stamp)
         except OSError as exc:
             raise StorageError(f"Could not back up '{self.spec.filename}': {exc}") from exc
 
@@ -577,7 +602,9 @@ class Storage:
             store.ensure_file()
 
     def backup_all(self, reason: str = "manual") -> list[BackupInfo]:
-        return [info for store in self.stores.values() if (info := store.backup(reason)) is not None]
+        """Back up every table under one shared snapshot id (restorable as a set)."""
+        stamp = self.backups.new_stamp()
+        return [info for store in self.stores.values() if (info := store.backup(reason, stamp)) is not None]
 
     def restore(self, backup_id: str) -> None:
         path = self.backups.path_for(backup_id)
@@ -586,6 +613,27 @@ class Storage:
         if store is None:
             raise BackupNotFoundError(f"Backup '{backup_id}' does not belong to a known table.")
         store.restore_from(path)
+
+    # The audit trail is append-only: a snapshot restore rolls back data, not history.
+    _NEVER_REWOUND = frozenset({"activity_logs"})
+
+    def restore_snapshot(self, snapshot: str) -> list[BackupInfo]:
+        """Restore every data table backed up in one snapshot (the activity log is kept).
+        Each table's current file is backed up first; all backup files are validated
+        before anything is replaced."""
+        members = [
+            b
+            for b in self.backups.list_backups()
+            if b.snapshot == snapshot and b.table in self.stores and b.table not in self._NEVER_REWOUND
+        ]
+        if not members:
+            raise BackupNotFoundError(f"No backups belong to snapshot '{snapshot}'.")
+        for info in members:  # validate all before touching any table
+            self.stores[info.table].check_restorable(self.backups.path_for(info.id))
+        undo_stamp = self.backups.new_stamp()  # the pre-restore backups form one undo snapshot
+        for info in members:
+            self.stores[info.table].restore_from(self.backups.path_for(info.id), undo_stamp)
+        return members
 
 
 # ------------------------------------------------------------------- helpers

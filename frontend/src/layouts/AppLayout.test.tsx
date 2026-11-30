@@ -77,6 +77,14 @@ describe("AppLayout", () => {
     expect(screen.getByText(/official competition platform/i)).toBeInTheDocument();
   });
 
+  it("names the browser tab after the page", async () => {
+    setup("/");
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await waitFor(() => expect(document.title).toBe("Dashboard · IWIT"));
+    await userEvent.click(within(screen.getByRole("navigation", { name: /main/i })).getByRole("link", { name: /Team/ }));
+    await waitFor(() => expect(document.title).toBe("Team · IWIT"));
+  });
+
   it("shows a not-found page for unknown routes", async () => {
     setup("/nowhere");
     expect(await screen.findByRole("heading", { name: /page not found/i })).toBeInTheDocument();

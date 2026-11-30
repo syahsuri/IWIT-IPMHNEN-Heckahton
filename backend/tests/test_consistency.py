@@ -102,6 +102,27 @@ def test_submission_status_drift_is_warning(storage):
     assert "Not Submitted" in issue.message
 
 
+def test_missing_evidence_file_is_warning(storage):
+    candidate = storage.candidates.create({"original_url": "a.id"})
+    storage.evidence.create(
+        {"candidate_id": candidate.id, "description": "x", "file_reference": "evidence_files/EVD-000001/shot.png"}
+    )
+    issue = next(i for i in check_consistency(storage).issues if i.code == "missing_evidence_file")
+    assert issue.severity == "warning"
+    assert issue.record_id == "EVD-000001"
+
+
+def test_orphan_evidence_folders_are_info(storage):
+    folder = storage.settings.data_dir / "evidence_files" / "EVD-000042"
+    folder.mkdir(parents=True)
+    (folder / "shot.png").write_bytes(b"x")
+    report = check_consistency(storage)
+    issue = next(i for i in report.issues if i.code == "orphan_evidence_files")
+    assert issue.severity == "info"
+    assert "EVD-000042" in issue.message
+    assert report.ok is True
+
+
 def test_team_limit_exceeded(storage):
     write_rows(storage.team_members, [{"id": f"MEM-00000{i}", "name": f"M{i}"} for i in range(1, 6)])
     assert "team_limit_exceeded" in codes(check_consistency(storage), "error")

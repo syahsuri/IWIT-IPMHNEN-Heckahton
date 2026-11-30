@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 
 from fastapi import APIRouter, Query, status
+from fastapi.responses import FileResponse
 
 from app.config import APP_VERSION
 from app.dependencies import ActorDep, StorageDep
@@ -13,12 +14,17 @@ from app.schemas.system import (
     BackupRequest,
     ConsistencyIssueOut,
     ConsistencyOut,
+    RepairRequest,
+    RepairResult,
     RestoreRequest,
     RestoreResult,
+    SnapshotRestoreRequest,
+    SnapshotRestoreResult,
     SystemInfo,
 )
 from app.services.activity_service import list_activity, log_activity
 from app.services.consistency import check_consistency
+from app.services.repair_service import run_repairs
 
 router = APIRouter(tags=["system"])
 
@@ -66,6 +72,27 @@ def restore_backup(body: RestoreRequest, storage: StorageDep, actor: ActorDep):
     table = body.backup_id.split("/", 1)[0]
     log_activity(storage, actor, "system.restore", "system", table, body.backup_id)
     return RestoreResult(restored=body.backup_id, table=table)
+
+
+@router.post("/api/system/restore-snapshot", response_model=SnapshotRestoreResult)
+def restore_snapshot(body: SnapshotRestoreRequest, storage: StorageDep, actor: ActorDep):
+    """Restore every table of a snapshot (created by "back up all"). Current files are backed up first."""
+    restored = storage.restore_snapshot(body.snapshot)
+    tables = [b.table for b in restored]
+    log_activity(storage, actor, "system.restore_snapshot", "system", body.snapshot, ", ".join(tables))
+    return SnapshotRestoreResult(snapshot=body.snapshot, tables=tables)
+
+
+@router.get("/api/system/backups/{table}/{filename}")
+def download_backup(table: str, filename: str, storage: StorageDep):
+    path = storage.backups.path_for(f"{table}/{filename}")
+    return FileResponse(path, media_type="text/csv; charset=utf-8", filename=f"{table}-{filename}")
+
+
+@router.post("/api/system/repair", response_model=RepairResult)
+def repair(body: RepairRequest, storage: StorageDep, actor: ActorDep):
+    """Fix issues found by the data check (backup first; only affected records change)."""
+    return RepairResult(changed=run_repairs(storage, list(body.actions), actor))
 
 
 @router.get("/api/activity", response_model=Page[ActivityLog], tags=["activity"])

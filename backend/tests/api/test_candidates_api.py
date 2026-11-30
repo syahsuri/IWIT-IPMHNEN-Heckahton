@@ -141,6 +141,34 @@ def test_create_approved_without_evidence_is_rejected(client):
     assert response.json()["code"] == "evidence_required"
 
 
+def test_stale_edit_is_rejected_instead_of_overwriting(client):
+    candidate = create_candidate(client)
+    url = f"/api/candidates/{candidate['id']}"
+    # teammate saves first
+    assert client.patch(url, json={"reviewer_notes": "teammate"}).status_code == 200
+    # our dialog still holds the old version
+    response = client.patch(url, json={"reviewer_notes": "mine"}, headers={"X-Expected-Updated-At": candidate["updated_at"]})
+    assert response.status_code == 409
+    body = response.json()
+    assert body["code"] == "edit_conflict"
+    assert body["current"]["reviewer_notes"] == "teammate"
+    assert client.get(url).json()["reviewer_notes"] == "teammate"
+
+
+def test_fresh_edit_with_matching_version_succeeds(client):
+    candidate = create_candidate(client)
+    url = f"/api/candidates/{candidate['id']}"
+    response = client.patch(url, json={"reviewer_notes": "ok"}, headers={"X-Expected-Updated-At": candidate["updated_at"]})
+    assert response.status_code == 200
+    assert response.json()["reviewer_notes"] == "ok"
+
+
+def test_malformed_version_header_is_rejected(client):
+    candidate = create_candidate(client)
+    response = client.patch(f"/api/candidates/{candidate['id']}", json={"reviewer_notes": "x"}, headers={"X-Expected-Updated-At": "yesterday"})
+    assert response.status_code == 422
+
+
 # --- delete ---------------------------------------------------------------
 
 def test_delete_candidate_creates_backup(client):

@@ -12,6 +12,7 @@ data/*.csv
 data/backups/*
 data/.locks/
 data/evidence_files/
+data/.imports/
 !data/backups/.gitkeep
 
 # Editors / OS

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -14,6 +15,24 @@ class BackupOut(BaseModel):
     created_at: datetime
     reason: str
     size: int
+    snapshot: str
+
+
+class SnapshotRestoreRequest(InputModel):
+    snapshot: str = Field(pattern=r"^\d{8}T\d{12}Z$")
+
+
+class SnapshotRestoreResult(BaseModel):
+    snapshot: str
+    tables: list[str]
+
+
+class RepairRequest(InputModel):
+    actions: list[Literal["normalized_urls", "submission_status"]] = Field(min_length=1)
+
+
+class RepairResult(BaseModel):
+    changed: dict[str, int]
 
 
 class BackupRequest(InputModel):

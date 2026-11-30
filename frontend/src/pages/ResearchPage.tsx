@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, Pencil, Plus, Scale, Search, Trash2 } from "lucide-react";
+import { LoaderCircle, Pencil, Plus, Scale, Search, Trash2, Upload } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
@@ -35,7 +35,17 @@ const ALL = "__all";
 export default function ResearchPage() {
   return (
     <>
-      <PageHeader title="Research" description="Lawful public sources and how research is organized across the team" />
+      <PageHeader
+        title="Research"
+        description="Lawful public sources and how research is organized across the team"
+        actions={
+          <Button asChild variant="outline">
+            <Link to="/candidates/import">
+              <Upload aria-hidden /> Import candidates (CSV / Excel)
+            </Link>
+          </Button>
+        }
+      />
       <LawfulResearchNotice />
       <div className="mt-6 grid gap-4 xl:grid-cols-3">
         <SourcesSection className="xl:col-span-2" />
@@ -143,13 +153,6 @@ function SourcesSection({ className }: { className?: string }) {
             </tr>
           </thead>
           <tbody>
-            {!isPending && sources.length === 0 && (
-              <tr>
-                <td colSpan={5} className="py-10 text-center text-sm text-muted-foreground">
-                  {params.toString() ? "No sources match." : "No sources registered yet."}
-                </td>
-              </tr>
-            )}
             {sources.map((source) => (
               <tr key={source.id} className="border-b align-top last:border-0">
                 <td className="py-2.5 pr-3">
@@ -193,6 +196,11 @@ function SourcesSection({ className }: { className?: string }) {
           </tbody>
         </table>
       </div>
+      {!isPending && sources.length === 0 && (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          {params.toString() ? "No sources match." : "No sources registered yet."}
+        </p>
+      )}
 
       <SourceDialog open={formOpen} onOpenChange={setFormOpen} source={editing} />
       <ConfirmDialog

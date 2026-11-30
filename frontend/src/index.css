@@ -154,6 +154,12 @@
   .tabular {
     font-variant-numeric: tabular-nums;
   }
+  /* Grid items default to min-width:auto, so one wide table would stretch the whole
+     column past the viewport on phones. Let items shrink; wide tables scroll inside
+     their own overflow wrappers instead. */
+  .grid > * {
+    min-width: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

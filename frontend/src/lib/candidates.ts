@@ -134,6 +134,15 @@ export function toApiParams(query: CandidateQuery): URLSearchParams {
   return params;
 }
 
+/** Filters only (no paging/sorting) — used for exports of the current view. */
+export function toFilterParams(query: CandidateQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  if (query.search.trim()) params.set("search", query.search.trim());
+  appendLists(params, query);
+  if (query.duplicates_only) params.set("duplicates_only", "true");
+  return params;
+}
+
 export function activeFilterCount(query: CandidateQuery): number {
   return (
     (query.search.trim() ? 1 : 0) +

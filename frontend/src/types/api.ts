@@ -241,6 +241,49 @@ export interface Submission {
   updated_at: string;
 }
 
+export interface SubmissionInput {
+  candidate_id: string;
+  submitted_url: string;
+  submitted_by: string;
+  submitted_at: string | null;
+  official_status: OfficialStatus;
+  rejection_reason: string;
+  official_notes: string;
+}
+
+export interface StatusDecision {
+  official_status: OfficialStatus;
+  rejection_reason?: string;
+  official_notes?: string;
+  status_updated_at?: string | null;
+}
+
+export interface ChronologyEntry {
+  id: string;
+  candidate_id: string;
+  normalized_url: string;
+  submitted_by: string;
+  submitted_at: string;
+  official_status: OfficialStatus;
+  status_updated_at: string | null;
+  points_awarded: number;
+  cumulative_points: number;
+}
+
+export interface ScoreSummary {
+  total_points: number;
+  total_submissions: number;
+  valid: number;
+  pending: number;
+  rejected: number;
+  duplicate: number;
+  duplicate_valid_records: number;
+  validation_success_rate: number | null;
+  counted_submission_ids: string[];
+  last_valid_submission: LastValidSubmission | null;
+  chronology: ChronologyEntry[];
+}
+
 export interface CandidateDetail extends Candidate {
   evidence: Evidence[];
   submissions: Submission[];
@@ -295,6 +338,76 @@ export interface ActivityLog {
   entity_id: string;
   details: string;
 }
+
+export type ImportRowStatus = "new" | "duplicate_existing" | "duplicate_in_file" | "invalid";
+
+export interface ImportPreview {
+  token: string;
+  file_name: string;
+  sheet: string | null;
+  total_rows: number;
+  counts: Record<ImportRowStatus, number>;
+  columns: { column: string; field: string | null; note: string }[];
+  rows: {
+    row: number;
+    status: ImportRowStatus;
+    original_url: string;
+    normalized_url: string | null;
+    values: Record<string, string | null>;
+    errors: { field: string; message: string }[];
+    warnings: string[];
+    existing_id: string | null;
+    first_row: number | null;
+  }[];
+}
+
+export interface ImportResult {
+  created: number;
+  skipped_duplicates: number;
+  skipped_invalid: number;
+  created_ids: string[];
+  file_name: string;
+}
+
+export interface ReportInfo {
+  key: string;
+  title: string;
+  description: string;
+  group: string;
+  formats: ("csv" | "xlsx")[];
+}
+
+export interface BackupInfo {
+  id: string;
+  table: string;
+  filename: string;
+  created_at: string;
+  reason: string;
+  size: number;
+  /** Timestamp shared by all tables backed up together ("back up all"). */
+  snapshot: string;
+}
+
+export type IssueSeverity = "error" | "warning" | "info";
+
+export interface ConsistencyIssue {
+  severity: IssueSeverity;
+  table: string;
+  code: string;
+  message: string;
+  record_id: string | null;
+  line: number | null;
+}
+
+export interface ConsistencyReport {
+  checked_at: string;
+  ok: boolean;
+  counts: Record<IssueSeverity, number>;
+  tables: Record<string, number>;
+  issues: ConsistencyIssue[];
+}
+
+export type RepairAction = "normalized_urls" | "submission_status";
 
 export interface ApiErrorBody {
   detail: string;

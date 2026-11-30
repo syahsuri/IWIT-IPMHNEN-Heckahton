@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { LoaderCircle, X } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { TopBar } from "@/components/layout/TopBar";
 import { Button } from "@/components/ui/button";
@@ -73,7 +74,17 @@ export default function AppLayout() {
             transition={{ duration: 0.18, ease: "easeOut" }}
             className="mx-auto w-full max-w-[1400px]"
           >
-            <Outlet />
+            <ErrorBoundary key={pathname}>
+              <Suspense
+                fallback={
+                  <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground" role="status">
+                    <LoaderCircle className="size-4 animate-spin" aria-hidden /> Loading…
+                  </p>
+                }
+              >
+                <Outlet />
+              </Suspense>
+            </ErrorBoundary>
           </motion.div>
         </main>
       </div>

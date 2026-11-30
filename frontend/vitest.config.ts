@@ -11,6 +11,8 @@ export default mergeConfig(
       setupFiles: ["./src/test/setup.ts"],
       css: false,
       restoreMocks: true,
+      // jsdom UI tests that type full URLs key-by-key can exceed 5 s when files run in parallel.
+      testTimeout: 20_000,
     },
   }),
 );

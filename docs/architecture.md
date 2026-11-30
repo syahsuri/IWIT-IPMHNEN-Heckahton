@@ -1,55 +1,75 @@
-# IWIT Architecture & Design Decisions
+# IWIT architecture and design decisions
 
-## Layout
+For maintainers. Covers how the system is built, the competition rules it encodes, the storage
+guarantees, and why the less obvious decisions were made. For running and using the app see the
+[README](../README.md) and the [user guide](user-guide.md).
+
+## Overview
+
+```
+Browser (React, Vite dev server :5173) ──/api──▶ FastAPI (:8000) ──▶ CSV files in data/
+```
+
+- The backend is the only component that touches `data/`. Every write goes through a Pydantic
+  model, an OS-level table lock and an atomic file replace.
+- Endpoints are synchronous functions, so FastAPI runs them in its thread pool; large imports or
+  exports never block the event loop.
+- The frontend is a single-page app. Server state lives in TanStack Query (cached, refetched after
+  writes); list filters live in the URL.
+
+## Backend layout
 
 ```
 backend/app/
-  config.py              Settings (env: IWIT_DATA_DIR, IWIT_TIMEZONE, IWIT_BACKUP_RETENTION, IWIT_LOCK_TIMEOUT, IWIT_CORS_ORIGINS)
-  dependencies.py        Shared Storage instance for FastAPI
-  main.py                App, CORS, lifespan (initializes data/), /api/health
-  models/                Pydantic record schemas (one CSV row each) + table registry (tables.py)
+  main.py              app, CORS, error handlers, routers; initializes data/ on startup
+  config.py            settings from IWIT_* environment variables
+  dependencies.py      shared Storage, X-Actor, X-Expected-Updated-At
+  api_errors.py        exceptions → {"detail", "code", ...} JSON with proper status codes
+  models/              one Pydantic model per CSV row; tables.py = file/model/id-prefix registry
+  schemas/             request and response models (inputs forbid unknown/derived fields)
+  routers/             thin HTTP layer
   services/
-    url_normalizer.py    Competition URL rules + validation
-    csv_storage.py       CSVStore (one table) and Storage (all tables)
-    backup_service.py    Versioned backups in data/backups/<table>/
-    consistency.py       Cross-table data consistency checker
-    errors.py            Storage exceptions (mapped to HTTP codes in Phase 3)
-  utils/atomic.py        Temp-file + fsync + rename writes
-backend/tests/           pytest suite
-frontend/                Vite + React + TypeScript + Tailwind v4 (shadcn/ui-ready)
-data/                    CSV source of truth (created automatically)
+    url_normalizer.py      competition URL rules and validation
+    csv_storage.py         CSVStore (one table) and Storage (all tables, snapshots)
+    backup_service.py      versioned backups and snapshot stamps
+    consistency.py         cross-table data check
+    repair_service.py      fixes for repairable check findings
+    candidate_service.py   candidates, evidence gate, duplicate guard
+    submission_service.py  submissions and the derived candidate status
+    scoring_engine.py      points, chronology, final-point reference
+    duplicate_detector.py  internal duplicate groups
+    team_service.py, evidence_service.py, research_service.py, dashboard_service.py,
+    activity_service.py
+    excel_service.py       spreadsheet I/O (CSV/XLSX) with formula protection
+    import_service.py      import preview/commit
+    report_service.py      downloadable reports
+  utils/atomic.py      temp file + fsync + rename
 ```
 
-## Frontend structure
+## Frontend layout
 
 ```
 frontend/src/
-  App.tsx                 Routes (dashboard lazy-loaded), providers (TanStack Query, tooltips, motion)
-  layouts/AppLayout.tsx   Sidebar + top bar + animated page container; mobile drawer
-  components/layout/      Sidebar, TopBar, ActorPicker, ThemeToggle, UrlQuickCheck, BackendStatus
-  components/dashboard/   Hero, official results, stat tiles, charts (Recharts), team table
-  components/ui/          shadcn/ui primitives (Radix)
-  hooks/                  queries.ts (TanStack Query), useTheme, useActor
-  services/api.ts         Fetch client: X-Actor header, ApiError {status, code, body}
-  lib/                    format.ts, dashboard.ts (pure transforms), navigation.ts
-  types/api.ts            Response types mirroring backend schemas
+  App.tsx               routes (every page lazy-loaded), providers
+  layouts/AppLayout.tsx sidebar, top bar, page transition, error boundary, Suspense
+  pages/                Dashboard, Candidates, CandidateDetail, CandidateImport, Submissions,
+                        Research, Team, Reports, System, NotFound
+  components/
+    layout/             Sidebar, TopBar, ActorPicker, ThemeToggle, UrlQuickCheck, BackendStatus
+    dashboard/          hero, official results, stat tiles, charts, team table
+    candidates/         table (TanStack Table v9), toolbar, bulk bar, form dialog, URL preview
+    evidence/           evidence list and dialog
+    submissions/        score panel, record/edit dialog, decision dialog, list, queue, chronology
+    ui/                 shadcn/ui primitives (Radix)
+    shared: ConfirmDialog, FormField, OptionSelect, MultiSelectFilter, StatusBadges, ErrorBoundary
+  hooks/                queries.ts (TanStack Query), useActor, useTheme, usePageTitle, useDebouncedValue
+  lib/                  formatters, query-state ⇄ URL, status styles, datetime helpers
+  services/api.ts       fetch client (X-Actor, ApiError with status/code/body)
+  types/api.ts          types mirroring the backend schemas
 ```
 
-Phase 5 additions: `pages/CandidatesPage`, `CandidateDetailPage`, `TeamPage`, `ResearchPage`;
-`components/candidates/*` (TanStack Table v9 with server-side paging/sorting, toolbar, bulk
-bar, form dialog with live URL check), `components/evidence/*`, shared `ConfirmDialog`,
-`FormField`, `OptionSelect`, `MultiSelectFilter`, `StatusBadges`; `lib/candidates.ts`
-(URL ⇄ query state), `lib/errors.ts`, `lib/status.ts`.
-
-Naming convention: **Internal duplicate** = the same normalized URL recorded more than once by
-the team; **External duplicate** = the official "Duplicate" status from the competition
-platform. The two are never shown with the same word.
-
-**Chart colors** are CSS variables in `index.css`. The outcome palette (Valid green,
-Pending blue, Rejected red, External-duplicate violet) was validated in this adjacent order
-for lightness band, chroma, color-vision-deficiency separation and contrast in both themes.
-Single-series charts use one hue. Every chart has a table-view twin and a hover tooltip;
-legends accompany every multi-series chart.
+Build output is split into stable vendor chunks (React, router/query, Radix, motion, charts) and
+one small chunk per page; the chart library is only downloaded with the dashboard.
 
 ## Data files
 
@@ -62,14 +82,15 @@ legends accompany every multi-series chart.
 | research_sources.csv | SRC- | `ResearchSource` |
 | activity_logs.csv | LOG- | `ActivityLog` |
 
-Column order equals model field order. Every cell is text; blanks mean "not set".
-Timestamps are ISO 8601 with offset; naive input is interpreted in `IWIT_TIMEZONE`
-(default `Asia/Jakarta`).
+Column order equals model field order. Every cell is text; blank means "not set". Files are
+UTF-8 without BOM with `\n` line endings. Timestamps are ISO 8601 with offset; input without an
+offset is interpreted in `IWIT_TIMEZONE`. The frontend always sends absolute instants.
 
 ## URL normalization
 
-Implements exactly the organizer's eight rules. Interpretation choices where the rules
-are silent (all covered by tests in `tests/test_url_normalizer.py`):
+Implements exactly the organizer's eight rules (scheme ignored, leading `www.` removed, host
+lowercased, query and fragment removed, trailing slash removed, path preserved and
+case-sensitive). Where the rules are silent (all covered by `tests/test_url_normalizer.py`):
 
 | Situation | Decision |
 |---|---|
@@ -78,85 +99,134 @@ are silent (all covered by tests in `tests/test_url_normalizer.py`):
 | Percent-encoding `%7E` | Left untouched (no decoding / re-encoding) |
 | `www.` | Only a leading `www.` label; `www2.`, `wwwtoko.id`, `blog.www.` unchanged |
 | Explicit port, even `:443` | Rejected (`port_not_allowed`) rather than stripped |
-| Shorthand IPv4 `127.1` | Rejected as IP address |
+| Shorthand IPv4 `127.1` | Rejected as an IP address |
 | `*.localhost` | Rejected as localhost |
 | Non-ASCII host | Rejected; enter punycode (`xn--…`) |
 | Single-label host `tokobudi` | Rejected; a full domain is required |
-| Length limit | 300 characters of the input, after trimming surrounding whitespace |
+| Length | Max 300 characters of the input, after trimming surrounding whitespace |
 
-`normalize_url()` raises `InvalidURLError(code, message)`; `validate_url()` returns a
-non-raising `URLCheck` (for APIs and import previews).
+The parser is hand-written (not `urllib.parse`) so the path is never re-encoded.
 
-Internal duplicate detection compares normalized URLs only. The app has no access to the
-competition's global registry, so it never claims a URL is globally available.
+## Business rules
 
-## Business rules (Phase 3)
+**Internal vs official.** `internal_status` is the team's review (New → Investigating → Needs
+Evidence → Approved → Ready to Submit, or Discarded). `official_status` lives on submissions and
+is entered by hand from the competition platform. A candidate's `submission_status`,
+`submission_timestamp` and `official_rejection_reason` are **derived** from its submissions:
+any Valid → Valid (earliest Valid time); otherwise the latest submission's status; none → Not
+Submitted. They cannot be edited directly.
 
-**Internal vs official.** `internal_status` is the team's own review (New → Investigating →
-Needs Evidence → Approved → Ready to Submit, or Discarded). `official_status` lives on
-submissions and is entered by hand from the competition platform. A candidate's
-`submission_status`, `submission_timestamp` and `official_rejection_reason` are *derived* from
-its submissions and cannot be edited directly.
+**Evidence gate.** Approved / Ready to Submit require an evidence URL, evidence notes or an
+evidence record (`422 evidence_required`) — applied to manual edits, bulk changes and imports.
 
-**Evidence gate.** A candidate can only be set to Approved or Ready to Submit when it has an
-evidence URL, evidence notes, or at least one evidence record (`422 evidence_required`).
+**Internal duplicates** (same normalized URL recorded twice by the team) are refused with
+`409 internal_duplicate` unless `allow_duplicate=true`, then flagged. **External duplicate** is
+the official "Duplicate" status. The two are never shown with the same word. Duplicate checks
+never claim global availability (`scope: "internal"`).
 
-**Internal duplicates.** Creating or re-pointing a candidate to a normalized URL that already
-exists returns `409 internal_duplicate` with the existing records (earliest first). Pass
-`?allow_duplicate=true` to keep it anyway; it is then flagged in lists and on the dashboard.
-Checks never claim global availability (`scope: "internal"`).
+**Submissions** are recorded after a human submits on the official form; nothing automates the
+competition website. A submission links to an explicit candidate (whose normalized URL must
+match) or auto-links to the earliest candidate with the same normalized URL. Recording an
+already-submitted URL again returns `409 already_submitted` unless `allow_duplicate=true`.
+Status changes stamp `status_updated_at`.
 
-**Submissions.** Recorded after a human submits through the official form; nothing automates
-the competition website. A submission auto-links to the earliest candidate with the same
-normalized URL (or an explicit `candidate_id`, which must match). Re-recording an already
-submitted normalized URL returns `409 already_submitted` unless `allow_duplicate=true`.
-`submitted_at` defaults to now; status changes stamp `status_updated_at`.
+**Scoring.** Valid = 1; Pending, Rejected, Duplicate = 0. One point per normalized URL (repeated
+Valid records are reported, not counted). Success rate = Valid ÷ (Valid + Rejected + Duplicate).
+The final-point (tie-break) entry is the counted Valid submission with the latest **submission**
+time, never the review time.
 
-Derived candidate status: any Valid submission → Valid (earliest Valid timestamp); otherwise the
-latest submission's status; none → Not Submitted.
-
-**Scoring.** Valid = 1 point; Pending/Rejected/Duplicate = 0. One point per normalized URL (a
-repeated Valid record is reported as `duplicate_valid_records`, not counted). Success rate =
-Valid ÷ (Valid + Rejected + Duplicate); Pending excluded. The final-point entry for tie-breaks is
-the counted Valid submission with the latest **submission** time, never the review time.
-
-**Dashboard definitions.** *Internally approved* = Approved + Ready to Submit. *Ready to submit*
-= Ready to Submit and not yet submitted. *Submitted* = candidate has any submission.
-
-**Team.** Maximum four members; names unique (case-insensitive). Renaming a member renames them
-in `candidates.researcher`, `submissions.submitted_by` and `evidence.researcher`. Performance
-also lists names found in the data that are not registered members.
+**Team.** At most four members; names unique case-insensitively. Renaming cascades to
+`candidates.researcher`, `submissions.submitted_by`, `evidence.researcher`.
 
 **Deletion.** A candidate with official submissions cannot be deleted (`409 has_submissions`);
-its evidence records are deleted with it (backed up first).
+its evidence records are deleted with it (backed up first; uploaded files stay on disk and are
+reported as orphaned by the data check).
 
-**Evidence files.** PNG/JPG/WEBP/GIF/PDF/TXT up to 10 MB, stored in
-`data/evidence_files/<evidence id>/`. Downloads are served only from that folder, with
-`nosniff` and a sandboxing CSP.
-
-**Concurrency.** List endpoints run in FastAPI's thread pool; parsed tables are cached per file
-version. Operations never hold two table locks at once (no lock-ordering deadlocks).
+**Evidence files.** PNG/JPG/WEBP/GIF/PDF/TXT up to 10 MB in `data/evidence_files/<id>/`. Served
+only from that folder, with `nosniff` and a sandboxing CSP; manual references are never resolved.
 
 ## Storage guarantees
 
-* **Atomic writes:** temp file in the same folder → fsync → `os.replace`. Rename is retried
-  with backoff when Windows reports the file busy (e.g. open in Excel), then fails with a
-  clear message. The original file is never partially overwritten.
-* **Locking:** per-table OS lock file in `data/.locks/` (cross-process) + thread lock.
-  Timeout → `StorageBusyError` (HTTP 503 in Phase 3).
-* **Validation before write:** all writes go through the Pydantic model; bulk operations
-  are all-or-nothing. `normalized_url`/`domain` are always recomputed server-side.
-* **Ids:** sequential `PREFIX-000001`, generated under the lock; explicit duplicates rejected.
-* **Backups:** before delete, bulk create, replace-all, restore (`pre-restore`) and before
-  re-saving a file that had unreadable content (`pre-repair`). Retention per table:
-  `IWIT_BACKUP_RETENTION` (default 50). Routine single-record updates are not backed up
-  (they will be recorded in the activity log in Phase 3).
-* **Tolerant reads:** malformed rows (too many fields) are skipped and reported with line
-  numbers; short rows are padded; missing columns added; unknown columns preserved;
-  UTF-8 BOM accepted; non-UTF-8 files decoded as Windows-1252 and flagged.
-* **Encoding:** files are written as UTF-8 without BOM, `\n` line endings. Use the XLSX
-  export (Phase 7) to open data in Excel.
-* **Caching:** parsed tables are cached by (inode, mtime, size), so hand edits are picked up.
-* **Consistency checker:** read problems, invalid rows, duplicate/missing ids, stale
-  normalized URLs, internal duplicates, orphan candidate references, candidate submission
-  status out of sync with submissions, team size > 4.
+- **Atomic writes:** temp file in the same folder → fsync → `os.replace`, retried with backoff
+  when Windows reports the file busy (e.g. open in Excel), then a clear error. A file is never
+  partially overwritten.
+- **Locking:** per-table OS lock in `data/.locks/` (cross-process) plus a thread lock; timeout →
+  `503 storage_busy`. Three separate processes writing one table lose or duplicate nothing (test).
+- **Lock order:** operations hold one table lock at a time, except a submission edit, which
+  re-syncs its candidate while holding the submissions lock (order submissions → candidates).
+  Nothing takes them in the reverse order, so there is no deadlock.
+- **Validation before write:** every record passes its model; bulk operations are all-or-nothing;
+  derived fields (`normalized_url`, `domain`) are always recomputed.
+- **Ids:** sequential `PREFIX-000001`, generated under the lock; explicit duplicates rejected.
+- **Tolerant reads:** malformed rows are skipped and reported with line numbers, short rows
+  padded, missing columns added, unknown columns preserved, BOM accepted, non-UTF-8 decoded as
+  Windows-1252 and flagged. Before such a file is rewritten, the original is kept as a
+  `pre-repair` backup.
+- **Caching:** parsed tables are cached per file version (inode, mtime, size), so hand edits are
+  picked up. After a write, rows whose cells are unchanged reuse their parsed model; only new or
+  changed rows are re-validated.
+
+## Integrity and recovery
+
+**Optimistic concurrency.** Edit dialogs send the `updated_at` they loaded as
+`X-Expected-Updated-At`. The service re-reads the record under the table lock and refuses a
+stale write with `409 edit_conflict`. Without the header, last write wins (scripts, bulk tools).
+
+**Backups.** Automatic before deletes, bulk creates, imports, repairs, restores and repair-rewrites;
+retention `IWIT_BACKUP_RETENTION` per table. "Back up all tables" gives every table's backup one
+shared timestamp (`snapshot`). `restore-snapshot` validates every file first, restores the data
+tables, and backs up their current files under one new shared stamp — so a restore can be undone
+in one step. `activity_logs` is excluded: the audit trail is append-only and never rewound by a
+snapshot restore (it can still be restored on its own, deliberately).
+
+**Data check** (`consistency.py`): read problems, invalid rows, duplicate/missing ids, stale
+normalized URLs, internal duplicates, broken candidate references, candidate submission status
+out of sync with submissions, missing evidence files, orphaned evidence folders, team size > 4.
+**Repairs** (`repair_service.py`) fix stale normalized URLs and submission-status drift, touching
+only affected rows in one write per table after a `repair` backup.
+
+## Import, export and reports
+
+**Spreadsheet safety.** XLSX text cells are always stored as text, so `=HYPERLINK(...)` is never a
+formula. CSV cells starting with `= + - @ TAB CR` get a leading apostrophe, stripped again on
+import. Uploaded XLSX files are parsed with `defusedxml` active (blocks XML-bomb/XXE), read-only
+and values-only: a formula cell imports as its computed value, never as a formula (no saved
+value → blank).
+
+**Import.** `preview` reads CSV (BOM / Windows-1252, `,` `;` or tab) or XLSX (sheet "Candidates"
+or the first), maps headers through aliases (*Website*/*URL*/*Original URL* → `original_url`, …),
+ignores derived columns from IWIT exports, and validates each row like a manual entry, evidence
+gate included. Precedence: invalid → repeated in file → already recorded → new. Valid rows are
+staged in `data/.imports/<128-bit token>.json` (24 h). `commit` holds the candidates lock,
+re-checks duplicates against current data, then writes all accepted rows in one step after an
+`import` backup. Limits: 5 MB, 5,000 rows, 60 columns.
+
+**Reports** are built from the CSV tables on request; datetime headers name the timezone
+(`Submitted at (Asia/Jakarta)`), times keep seconds. Multi-sheet reports are XLSX, or their first
+sheet as CSV.
+
+## Frontend conventions
+
+- Outcome colors (Valid green, Pending blue, Rejected red, External duplicate violet) were
+  validated as an adjacent set for color-vision deficiency, lightness, chroma and contrast in both
+  themes; statuses always carry a text label too. Every chart has a table view.
+- All pages and the main dialogs are checked with axe-core in the test suite (color contrast is
+  checked visually, as jsdom has no layout).
+- A rendering error in one page shows a recoverable message (error boundary per route); other
+  pages keep working.
+
+## Measured performance
+
+5,000 candidates and 300 submissions on one laptop:
+
+| Operation | Time |
+|---|---|
+| Candidate list / search / filter / sort, dashboard, detail | ~30 ms |
+| Create or update a record | ~210 ms |
+| Import preview / commit of 5,000 rows | ~0.55 s each |
+| CSV export of 5,000 candidates | ~0.18 s |
+| XLSX export of 5,000 candidates | ~1.6 s |
+
+The XLSX time is openpyxl's pure-Python XML writer. Installing `lxml` would speed it up but is
+deliberately avoided: it would also change the XML parser used to read uploaded workbooks, which
+is the one protected by `defusedxml`.

@@ -60,6 +60,19 @@ export function useFacets() {
   return useQuery({ queryKey: queryKeys.facets, queryFn: api.candidates.facets, staleTime: 30_000 });
 }
 
+export function useSubmissions(params: URLSearchParams) {
+  const key = params.toString();
+  return useQuery({
+    queryKey: ["submissions", "list", key],
+    queryFn: () => api.submissions.list(new URLSearchParams(key)),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useScore() {
+  return useQuery({ queryKey: ["submissions", "score"], queryFn: api.submissions.score, refetchInterval: 30_000 });
+}
+
 export function useSources(params: URLSearchParams) {
   const key = params.toString();
   return useQuery({
@@ -87,7 +100,7 @@ export function useUrlCheck(url: string, delay = 400) {
 
 /** Refresh everything derived from research data after a write. */
 export function invalidateResearchData(client: QueryClient) {
-  for (const key of [["candidates"], ["candidate"], ["dashboard"], ["team"], ["activity"], ["url-check"]]) {
+  for (const key of [["candidates"], ["candidate"], ["submissions"], ["dashboard"], ["team"], ["activity"], ["url-check"]]) {
     void client.invalidateQueries({ queryKey: key });
   }
 }

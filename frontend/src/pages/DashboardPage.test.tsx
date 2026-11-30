@@ -32,6 +32,20 @@ describe("DashboardPage", () => {
     expect(within(official).getByText(/External duplicate/)).toBeInTheDocument();
   });
 
+  it("links pipeline tiles to the matching filtered views", async () => {
+    setup(dashboardFixture());
+    const internal = await screen.findByRole("region", { name: /research pipeline/i });
+    const href = (name: RegExp) => within(internal).getByRole("link", { name }).getAttribute("href")!;
+    const ready = new URLSearchParams(href(/ready to submit/i).split("?")[1]);
+    expect(href(/ready to submit/i).startsWith("/candidates?")).toBe(true);
+    expect(ready.get("internal_status")).toBe("Ready to Submit");
+    expect(ready.get("submission_status")).toBe("Not Submitted");
+    expect(href(/internal duplicates/i)).toBe("/candidates?duplicates_only=true");
+    expect(href(/^Submitted/)).toBe("/submissions");
+    const approved = new URLSearchParams(href(/internally approved/i).split("?")[1]);
+    expect(approved.getAll("internal_status")).toEqual(["Approved", "Ready to Submit"]);
+  });
+
   it("explains that only Valid entries score", async () => {
     setup(dashboardFixture());
     expect(await screen.findByText(/only officially valid entries count/i)).toBeInTheDocument();

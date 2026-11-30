@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useInvalidateResearchData, useTeam } from "@/hooks/queries";
 import { useActor } from "@/hooks/useActor";
 import { QUALITIES } from "@/lib/candidates";
+import { fromLocalInput, toLocalInput } from "@/lib/datetime";
 import { errorMessage, fieldErrors } from "@/lib/errors";
 import { api, type ApiError } from "@/services/api";
 import type { Evidence, EvidenceInput, EvidenceQuality } from "@/types/api";
@@ -23,18 +24,6 @@ interface FormState {
   discovered_at: string;
   investigation_notes: string;
   file_reference: string;
-}
-
-/** ISO timestamp -> value for <input type="datetime-local"> in the browser's zone. */
-function toLocalInput(iso: string | undefined): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function fromLocalInput(value: string): string | null {
-  return value ? new Date(value).toISOString() : null;
 }
 
 function initial(evidence: Evidence | undefined, actor: string): FormState {
@@ -143,7 +132,7 @@ export function EvidenceFormDialog({
               />
             </FormField>
             <FormField id={f("discovered")} label="Discovered at" hint={evidence ? undefined : "Defaults to now"} error={errors.discovered_at}>
-              <Input id={f("discovered")} type="datetime-local" value={form.discovered_at} onChange={(e) => set("discovered_at", e.target.value)} className="bg-card" />
+              <Input id={f("discovered")} type="datetime-local" step={1} value={form.discovered_at} onChange={(e) => set("discovered_at", e.target.value)} className="bg-card" />
             </FormField>
           </div>
           <FormField id={f("notes")} label="Investigation notes">

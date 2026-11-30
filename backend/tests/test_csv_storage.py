@@ -3,7 +3,7 @@ import threading
 
 import pytest
 from filelock import FileLock
-from pydantic import Field
+from pydantic import Field, field_validator
 
 import app.utils.atomic as atomic
 from app.models.common import CSVModel, Timestamp, now
@@ -262,7 +262,94 @@ def test_view_models_are_cached_until_file_changes(store):
     first, second = store.view(), store.view()
     assert first.models[0] is second.models[0]
     store.create({"title": "b"})
-    assert store.view().models[0] is not first.models[0]
+    assert [m.title for m in store.view().models] == ["a", "b"]
+
+
+VALIDATED: list[str] = []
+
+
+class CountedNote(CSVModel):
+    id: str = ""
+    title: str = Field(min_length=1)
+
+    @field_validator("title")
+    @classmethod
+    def _count(cls, value: str) -> str:
+        VALIDATED.append(value)
+        return value
+
+
+def test_reparse_after_a_write_only_validates_changed_rows(tmp_path):
+    data_dir = tmp_path / "data"
+    store = CSVStore(TableSpec("counted", "counted.csv", CountedNote, "CNT"), data_dir, BackupService(data_dir / "backups"))
+    store.bulk_create([{"title": f"t{i}"} for i in range(50)])
+    store.view()
+    VALIDATED.clear()
+
+    store.create({"title": "new"})
+    store.view()
+    # once when creating, once when the new row is parsed - the other 50 rows are reused
+    assert VALIDATED == ["new", "new"]
+
+    VALIDATED.clear()
+    store.update("CNT-000003", {"title": "changed"})
+    view = store.view()
+    assert VALIDATED == ["changed", "changed"]
+    assert next(m for m in view.models if m.id == "CNT-000003").title == "changed"
+
+
+def test_reparse_revalidates_rows_edited_by_hand(tmp_path):
+    data_dir = tmp_path / "data"
+    store = CSVStore(TableSpec("counted", "counted.csv", CountedNote, "CNT"), data_dir, BackupService(data_dir / "backups"))
+    store.bulk_create([{"title": "a"}, {"title": "b"}])
+    store.view()
+    store.path.write_text("id,title\nCNT-000001,a\nCNT-000002,\n", encoding="utf-8")
+    stat = store.path.stat()
+    os.utime(store.path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+    view = store.view()
+    assert [m.id for m in view.models] == ["CNT-000001"]
+    assert view.errors[0]["id"] == "CNT-000002"
+
+
+def test_update_rows_applies_different_changes_in_one_write(store):
+    a = store.create({"title": "a"})
+    b = store.create({"title": "b"})
+    updated = store.update_rows({a.id: {"score": 1}, b.id: {"title": "bb"}}, reason="repair")
+    assert {(n.id, n.title, n.score) for n in updated} == {(a.id, "a", 1), (b.id, "bb", 0)}
+    assert "repair" in backup_reasons(store)
+
+
+WRITER = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from app.services.backup_service import BackupService
+from app.services.csv_storage import CSVStore
+from tests.test_csv_storage import NOTES
+data = Path(sys.argv[2])
+store = CSVStore(NOTES, data_dir=data, backups=BackupService(data / "backups"), lock_timeout=30)
+for i in range(int(sys.argv[3])):
+    store.create({"title": f"{sys.argv[4]}-{i}"})
+"""
+
+
+def test_concurrent_writes_from_separate_processes(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    backend = str(Path(__file__).resolve().parent.parent)
+    data_dir = tmp_path / "data"
+    procs = [
+        subprocess.Popen([sys.executable, "-c", WRITER, backend, str(data_dir), "15", name], cwd=backend)
+        for name in ("p1", "p2", "p3")
+    ]
+    assert [p.wait(timeout=120) for p in procs] == [0, 0, 0]
+    store = CSVStore(NOTES, data_dir=data_dir, backups=BackupService(data_dir / "backups"))
+    notes = store.all()
+    assert len(notes) == 45
+    assert len({n.id for n in notes}) == 45
+    assert store.snapshot().issues == []
 
 
 def test_update_many_applies_to_all_ids_and_backs_up(store):
