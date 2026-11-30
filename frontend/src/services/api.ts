@@ -1,30 +1,140 @@
-export interface HealthResponse {
-  status: string;
-  version: string;
-  tables: Record<string, boolean>;
-}
+import type {
+  ActivityLog,
+  ApiErrorBody,
+  BulkUpdateResult,
+  Candidate,
+  CandidateBulkChanges,
+  CandidateDetail,
+  CandidateFacets,
+  CandidateInput,
+  Dashboard,
+  Evidence,
+  EvidenceInput,
+  HealthResponse,
+  Page,
+  ResearchSource,
+  ResearchSourceInput,
+  SystemInfo,
+  TeamMember,
+  TeamMemberInput,
+  UrlCheck,
+  UrlDuplicateCheck,
+} from "@/types/api";
 
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code: string,
+    readonly body: ApiErrorBody,
   ) {
     super(message);
+    this.name = "ApiError";
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    headers: { Accept: "application/json", ...init?.headers },
-    ...init,
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new ApiError(body?.detail ?? `Request failed (${response.status})`, response.status);
-  }
-  return response.json() as Promise<T>;
+let actor = "";
+
+/** The team member attributed in the activity log (sent as X-Actor). */
+export function setActor(name: string) {
+  actor = name.trim();
 }
+
+export function getActor(): string {
+  return actor;
+}
+
+export interface RequestOptions extends Omit<RequestInit, "body"> {
+  json?: unknown;
+  body?: BodyInit;
+}
+
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { json, headers: extraHeaders, ...init } = options;
+  const headers = new Headers(extraHeaders);
+  headers.set("Accept", "application/json");
+  if (actor) headers.set("X-Actor", actor);
+  let body = init.body;
+  if (json !== undefined) {
+    headers.set("Content-Type", "application/json");
+    body = JSON.stringify(json);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, { ...init, headers, body });
+  } catch {
+    throw new ApiError(
+      "Cannot reach the IWIT backend. Is it running (uvicorn app.main:app --reload)?",
+      0,
+      "network_error",
+      { detail: "network error", code: "network_error" },
+    );
+  }
+
+  if (response.status === 204) return undefined as T;
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const errorBody: ApiErrorBody =
+      payload && typeof payload === "object" && "detail" in payload
+        ? (payload as ApiErrorBody)
+        : { detail: `Request failed (${response.status})`, code: "http_error" };
+    throw new ApiError(String(errorBody.detail), response.status, errorBody.code ?? "http_error", errorBody);
+  }
+  return payload as T;
+}
+
+const enc = encodeURIComponent;
+const dupFlag = (allowDuplicate?: boolean) => (allowDuplicate ? "?allow_duplicate=true" : "");
+const qs = (params?: URLSearchParams) => (params && params.toString() ? `?${params}` : "");
 
 export const api = {
   health: () => request<HealthResponse>("/health"),
+  dashboard: () => request<Dashboard>("/dashboard"),
+  systemInfo: () => request<SystemInfo>("/system/info"),
+  candidates: {
+    list: (params: URLSearchParams) => request<Page<Candidate>>(`/candidates${qs(params)}`),
+    get: (id: string) => request<CandidateDetail>(`/candidates/${enc(id)}`),
+    create: (body: CandidateInput, allowDuplicate?: boolean) =>
+      request<Candidate>(`/candidates${dupFlag(allowDuplicate)}`, { method: "POST", json: body }),
+    update: (id: string, body: Partial<CandidateInput>, allowDuplicate?: boolean) =>
+      request<Candidate>(`/candidates/${enc(id)}${dupFlag(allowDuplicate)}`, { method: "PATCH", json: body }),
+    remove: (id: string) => request<void>(`/candidates/${enc(id)}`, { method: "DELETE" }),
+    bulk: (ids: string[], changes: CandidateBulkChanges) =>
+      request<BulkUpdateResult>("/candidates/bulk", { method: "PATCH", json: { ids, changes } }),
+    facets: () => request<CandidateFacets>("/candidates/facets"),
+  },
+  evidence: {
+    list: (candidateId: string) => request<Evidence[]>(`/candidates/${enc(candidateId)}/evidence`),
+    create: (candidateId: string, body: EvidenceInput) =>
+      request<Evidence>(`/candidates/${enc(candidateId)}/evidence`, { method: "POST", json: body }),
+    update: (id: string, body: Partial<EvidenceInput>) => request<Evidence>(`/evidence/${enc(id)}`, { method: "PATCH", json: body }),
+    remove: (id: string) => request<void>(`/evidence/${enc(id)}`, { method: "DELETE" }),
+    upload: (id: string, file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<Evidence>(`/evidence/${enc(id)}/file`, { method: "POST", body: form });
+    },
+    fileUrl: (id: string) => `/api/evidence/${enc(id)}/file`,
+  },
+  team: {
+    list: () => request<TeamMember[]>("/team"),
+    create: (body: TeamMemberInput) => request<TeamMember>("/team", { method: "POST", json: body }),
+    update: (id: string, body: Partial<TeamMemberInput>) => request<TeamMember>(`/team/${enc(id)}`, { method: "PATCH", json: body }),
+    remove: (id: string) => request<void>(`/team/${enc(id)}`, { method: "DELETE" }),
+  },
+  sources: {
+    list: (params?: URLSearchParams) => request<ResearchSource[]>(`/research/sources${qs(params)}`),
+    create: (body: ResearchSourceInput) => request<ResearchSource>("/research/sources", { method: "POST", json: body }),
+    update: (id: string, body: Partial<ResearchSourceInput>) =>
+      request<ResearchSource>(`/research/sources/${enc(id)}`, { method: "PATCH", json: body }),
+    remove: (id: string) => request<void>(`/research/sources/${enc(id)}`, { method: "DELETE" }),
+  },
+  activity: {
+    list: (params: URLSearchParams) => request<Page<ActivityLog>>(`/activity${qs(params)}`),
+  },
+  urls: {
+    normalize: (url: string) => request<UrlCheck>("/urls/normalize", { method: "POST", json: { url } }),
+    check: (url: string) => request<UrlDuplicateCheck>("/urls/check", { method: "POST", json: { url } }),
+  },
 };

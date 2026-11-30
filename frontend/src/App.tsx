@@ -1,75 +1,101 @@
-import { CheckCircle2, Database, Loader2, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "framer-motion";
+import { LoaderCircle } from "lucide-react";
+import { lazy, Suspense, type ReactNode } from "react";
+import { BrowserRouter, Route, Routes } from "react-router";
 
-import { cn } from "@/lib/utils";
-import { api, type HealthResponse } from "@/services/api";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import AppLayout from "@/layouts/AppLayout";
+import { NAV_ITEMS, type NavItem } from "@/lib/navigation";
+import CandidateDetailPage from "@/pages/CandidateDetailPage";
+import CandidatesPage from "@/pages/CandidatesPage";
+import NotFoundPage from "@/pages/NotFoundPage";
+import ResearchPage from "@/pages/ResearchPage";
+import SectionPage from "@/pages/SectionPage";
+import TeamPage from "@/pages/TeamPage";
+import { ApiError } from "@/services/api";
 
-type State =
-  | { kind: "loading" }
-  | { kind: "ok"; health: HealthResponse }
-  | { kind: "error"; message: string };
+// Chart-heavy pages load on demand so the shell renders immediately.
+const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
 
-/**
- * Phase 1 shell: verifies the frontend can reach the backend and that every
- * CSV table exists. Replaced by the dashboard layout in Phase 4.
- */
-export default function App() {
-  const [state, setState] = useState<State>({ kind: "loading" });
-
-  useEffect(() => {
-    api
-      .health()
-      .then((health) => setState({ kind: "ok", health }))
-      .catch((error: Error) => setState({ kind: "error", message: error.message }));
-  }, []);
-
+function Page({ children }: { children: ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-8">
-      <header>
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">IWIT</p>
-        <h1 className="mt-1 text-2xl font-semibold">Illegal Web Intelligence Tracker</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Backend connection and storage status</p>
-      </header>
+    <Suspense
+      fallback={
+        <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
+          <LoaderCircle className="size-4 animate-spin" aria-hidden /> Loading…
+        </p>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
 
-      <section className="rounded-lg border bg-card p-5 shadow-sm">
-        {state.kind === "loading" && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> Contacting backend…
-          </p>
-        )}
-        {state.kind === "error" && (
-          <div className="flex items-start gap-2 text-sm text-destructive">
-            <XCircle className="mt-0.5 size-4 shrink-0" />
-            <div>
-              <p className="font-medium">Backend unreachable</p>
-              <p className="text-muted-foreground">
-                {state.message}. Start it with <code>uvicorn app.main:app --reload</code> in <code>backend/</code>.
-              </p>
-            </div>
-          </div>
-        )}
-        {state.kind === "ok" && (
-          <div className="space-y-4">
-            <p className="flex items-center gap-2 text-sm font-medium text-success">
-              <CheckCircle2 className="size-4" /> API online · v{state.health.version}
-            </p>
-            <ul className="grid grid-cols-2 gap-2">
-              {Object.entries(state.health.tables).map(([table, exists]) => (
-                <li
-                  key={table}
-                  className={cn(
-                    "flex items-center gap-2 rounded-md border px-3 py-2 text-sm",
-                    !exists && "border-destructive/40 text-destructive",
-                  )}
-                >
-                  <Database className="size-3.5 text-muted-foreground" />
-                  {table}.csv
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </section>
-    </main>
+const PLANNED: Record<string, string[]> = {
+  "/submissions": [
+    "Record submissions made through the official competition form",
+    "Update official statuses (Pending, Valid, Rejected, Duplicate)",
+    "Submission chronology and scoring detail",
+  ],
+  "/reports": [
+    "CSV and Excel import of candidates with a preview before saving",
+    "CSV and Excel exports of candidates and submissions",
+    "Scoring summary and researcher performance reports",
+  ],
+  "/system": ["Data consistency check", "Backups and restore", "Activity log"],
+};
+
+function item(path: string): NavItem {
+  return NAV_ITEMS.find((i) => i.to === path)!;
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route
+          index
+          element={
+            <Page>
+              <DashboardPage />
+            </Page>
+          }
+        />
+        <Route path="candidates" element={<CandidatesPage />} />
+        <Route path="candidates/:candidateId" element={<CandidateDetailPage />} />
+        <Route path="research" element={<ResearchPage />} />
+        <Route path="team" element={<TeamPage />} />
+        {Object.entries(PLANNED).map(([path, features]) => (
+          <Route key={path} path={path.slice(1)} element={<SectionPage item={item(path)} plannedFeatures={features} />} />
+        ))}
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
+  );
+}
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Retry once for network/server hiccups; never for 4xx (not found, validation).
+      retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500),
+      staleTime: 10_000,
+      refetchOnWindowFocus: true,
+    },
+  },
+});
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <MotionConfig reducedMotion="user">
+        <TooltipProvider delayDuration={150}>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </TooltipProvider>
+      </MotionConfig>
+    </QueryClientProvider>
   );
 }

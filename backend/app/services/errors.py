@@ -25,6 +25,36 @@ class BackupNotFoundError(StorageError):
     """Unknown, invalid or out-of-bounds backup id (HTTP 404)."""
 
 
+class AppError(Exception):
+    """Business-rule failure with an HTTP status, a machine code and optional details."""
+
+    status_code = 400
+    code = "bad_request"
+
+    def __init__(self, message: str, *, code: str | None = None, status_code: int | None = None, **details: Any) -> None:
+        super().__init__(message)
+        self.message = message
+        if code:
+            self.code = code
+        if status_code:
+            self.status_code = status_code
+        self.details = details
+
+
+class ConflictError(AppError):
+    """The request conflicts with existing data (HTTP 409)."""
+
+    status_code = 409
+    code = "conflict"
+
+
+class BusinessRuleError(AppError):
+    """The request is well-formed but violates a workflow rule (HTTP 422)."""
+
+    status_code = 422
+    code = "rule_violation"
+
+
 class RecordValidationError(StorageError):
     """One or more records failed schema validation (HTTP 422).
 

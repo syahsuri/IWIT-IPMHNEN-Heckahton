@@ -10,8 +10,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api_errors import register_error_handlers
 from app.config import APP_NAME, APP_VERSION, get_settings
 from app.dependencies import get_storage
+from app.routers import candidates, dashboard, evidence, research, submissions, system, team, urls
 
 
 @asynccontextmanager
@@ -20,7 +22,16 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
+app = FastAPI(
+    title=APP_NAME,
+    version=APP_VERSION,
+    lifespan=lifespan,
+    description=(
+        "Internal research tracker. Internal assessments are kept separate from official "
+        "competition decisions, which are recorded manually. Duplicate checks cover the team's "
+        "own data only."
+    ),
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -29,6 +40,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+register_error_handlers(app)
+
+for module in (dashboard, candidates, evidence, submissions, team, research, urls, system):
+    app.include_router(module.router)
 
 
 @app.get("/api/health", tags=["system"])

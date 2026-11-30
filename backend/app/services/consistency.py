@@ -9,6 +9,7 @@ from typing import Literal
 from app.config import MAX_TEAM_MEMBERS
 from app.models.common import now
 from app.services.csv_storage import Storage
+from app.services.submission_service import derive_candidate_submission
 from app.services.url_normalizer import validate_url
 
 Severity = Literal["error", "warning", "info"]
@@ -107,6 +108,8 @@ def check_consistency(storage: Storage) -> ConsistencyReport:
                 )
             )
 
+    issues.extend(_submission_status_drift(storage))
+
     member_count = len(frames["team_members"])
     if member_count > MAX_TEAM_MEMBERS:
         issues.append(
@@ -133,6 +136,31 @@ def _normalization_issues(frame, table: str, url_column: str) -> list[Consistenc
                     code="normalized_url_mismatch",
                     message=f"Stored normalized URL '{stored}' should be '{check.normalized}'.",
                     record_id=record_id or None,
+                )
+            )
+    return issues
+
+
+def _submission_status_drift(storage: Storage) -> list[ConsistencyIssue]:
+    """Candidates whose stored submission fields disagree with their submissions."""
+    by_candidate: dict[str, list] = {}
+    for submission in storage.submissions.view().models:
+        if submission.candidate_id:
+            by_candidate.setdefault(submission.candidate_id, []).append(submission)
+    issues: list[ConsistencyIssue] = []
+    for candidate in storage.candidates.view().models:
+        desired = derive_candidate_submission(by_candidate.get(candidate.id, []))
+        if candidate.submission_status != desired["submission_status"] or candidate.submission_timestamp != desired["submission_timestamp"]:
+            issues.append(
+                ConsistencyIssue(
+                    severity="warning",
+                    table="candidates",
+                    code="submission_status_mismatch",
+                    message=(
+                        f"Stored submission status '{candidate.submission_status.value}' should be "
+                        f"'{desired['submission_status'].value}' according to the submissions table."
+                    ),
+                    record_id=candidate.id,
                 )
             )
     return issues

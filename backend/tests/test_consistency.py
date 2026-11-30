@@ -1,4 +1,5 @@
 from app.services.consistency import check_consistency
+from app.services.submission_service import sync_candidate
 from tests.conftest import write_rows
 
 
@@ -16,6 +17,7 @@ def test_clean_storage_is_ok(storage):
             "submitted_at": "2026-11-30T10:00:00+07:00",
         }
     )
+    sync_candidate(storage, candidate.id)  # what the submission service does after every change
     storage.evidence.create({"candidate_id": candidate.id, "description": "Betting page"})
     report = check_consistency(storage)
     assert report.ok is True
@@ -86,6 +88,18 @@ def test_malformed_rows_are_errors(storage):
     header = ",".join(storage.candidates.spec.columns)
     storage.candidates.path.write_text(header + "\n" + "x," * 40 + "\n", encoding="utf-8")
     assert "malformed_row" in codes(check_consistency(storage), "error")
+
+
+def test_submission_status_drift_is_warning(storage):
+    write_rows(
+        storage.candidates,
+        [{"id": "CAN-000001", "original_url": "a.id", "normalized_url": "a.id", "domain": "a.id", "submission_status": "Valid"}],
+    )
+    report = check_consistency(storage)
+    issue = next(i for i in report.issues if i.code == "submission_status_mismatch")
+    assert issue.severity == "warning"
+    assert issue.record_id == "CAN-000001"
+    assert "Not Submitted" in issue.message
 
 
 def test_team_limit_exceeded(storage):

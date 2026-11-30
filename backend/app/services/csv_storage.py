@@ -66,12 +66,31 @@ class ReadIssue:
 
 
 @dataclass(slots=True)
+class TableView:
+    """Rows that pass schema validation.
+
+    ``frame`` holds the string cells of valid rows with index ``0..n-1``;
+    ``models[i]`` is the parsed record of ``frame`` row ``i``. Treat models as
+    read-only: they are shared with the cache.
+    """
+
+    frame: pd.DataFrame
+    models: list[CSVModel]
+    errors: list[dict[str, Any]]
+
+    @property
+    def invalid_count(self) -> int:
+        return len(self.errors)
+
+
+@dataclass(slots=True)
 class TableSnapshot:
     frame: pd.DataFrame
     line_numbers: list[int]
     issues: list[ReadIssue] = field(default_factory=list)
     extra_columns: list[str] = field(default_factory=list)
     missing_columns: list[str] = field(default_factory=list)
+    parsed: TableView | None = None
 
     @property
     def needs_repair(self) -> bool:
@@ -151,20 +170,16 @@ class CSVStore:
         row = self.get_row(record_id)
         return None if row is None else self._validate(row)
 
+    def view(self) -> TableView:
+        """Validated rows. Parsing is cached until the file changes."""
+        with self.locked():
+            parsed = self._parsed(self._load())
+        return TableView(parsed.frame.copy(), list(parsed.models), list(parsed.errors))
+
     def parse_all(self) -> tuple[list[CSVModel], list[dict[str, Any]]]:
         """Validate every row. Returns ``(valid_models, row_errors)``."""
-        with self.locked():
-            snapshot = self._load()
-            records = snapshot.frame.to_dict("records")
-            lines = list(snapshot.line_numbers)
-        models: list[CSVModel] = []
-        errors: list[dict[str, Any]] = []
-        for row, line in zip(records, lines):
-            try:
-                models.append(self.spec.model.model_validate(row))
-            except ValidationError as exc:
-                errors.append({"id": row.get("id", ""), "line": line, "errors": _format_errors(exc)})
-        return models, errors
+        view = self.view()
+        return view.models, view.errors
 
     def all(self) -> list[CSVModel]:
         """All valid records. Invalid rows are skipped here and surfaced by the
@@ -194,16 +209,7 @@ class CSVStore:
         return models
 
     def update(self, record_id: str, changes: dict[str, Any]) -> CSVModel:
-        changes = dict(changes)
-        if "id" in changes:
-            if str(changes["id"]).strip() != record_id:
-                raise RecordValidationError(
-                    "Record ids cannot be changed.",
-                    [{"index": None, "field": "id", "message": "Record ids cannot be changed."}],
-                )
-            changes.pop("id")
-        if "updated_at" in self.spec.columns:
-            changes.setdefault("updated_at", now())
+        changes = self._prepare_changes(changes, record_id)
         with self.locked():
             snapshot = self._load()
             index = self._index_of(snapshot.frame, record_id)
@@ -215,6 +221,57 @@ class CSVStore:
                 frame.at[index, column] = row[column]
             self._commit(frame, snapshot)
         return model
+
+    def update_many(self, record_ids: Iterable[str], changes: dict[str, Any], reason: str = "bulk-update") -> list[CSVModel]:
+        """Apply the same changes to several records in one all-or-nothing write."""
+        ids = list(dict.fromkeys(record_ids))
+        changes = self._prepare_changes(changes, None)
+        with self.locked():
+            snapshot = self._load()
+            frame = snapshot.frame.copy()
+            indices = [self._index_of(frame, record_id) for record_id in ids]
+            models: list[CSVModel] = []
+            errors: list[dict[str, Any]] = []
+            for position, index in enumerate(indices):
+                current = {column: frame.at[index, column] for column in self.spec.columns}
+                try:
+                    models.append(self._validate({**current, **changes}, position))
+                except RecordValidationError as exc:
+                    errors.extend(exc.errors)
+            if errors:
+                raise RecordValidationError(f"Invalid {self.spec.name} update; nothing was saved.", errors)
+            for index, model in zip(indices, models):
+                row = model.to_row()
+                for column in self.spec.columns:
+                    frame.at[index, column] = row[column]
+            if models:
+                self._commit(frame, snapshot, backup_reason=reason)
+        return models
+
+    def delete_where(self, column: str, value: str, reason: str = "delete") -> int:
+        """Delete every row whose ``column`` equals ``value``. Returns the count."""
+        with self.locked():
+            snapshot = self._load()
+            mask = snapshot.frame[column] == value
+            count = int(mask.sum())
+            if count:
+                frame = snapshot.frame[~mask].reset_index(drop=True)
+                self._commit(frame, snapshot, backup_reason=reason)
+        return count
+
+    def replace_values(self, column: str, old: str, new: str, reason: str = "bulk-update") -> int:
+        """Replace exact cell matches in one column (e.g. a renamed researcher)."""
+        if column not in self.spec.columns:
+            raise StorageError(f"Unknown column '{column}' for {self.spec.name}.")
+        with self.locked():
+            snapshot = self._load()
+            mask = snapshot.frame[column] == old
+            count = int(mask.sum())
+            if count:
+                frame = snapshot.frame.copy()
+                frame.loc[mask, column] = new
+                self._commit(frame, snapshot, backup_reason=reason)
+        return count
 
     def delete(self, record_id: str) -> dict[str, str]:
         with self.locked():
@@ -358,6 +415,35 @@ class CSVStore:
         frame["id"] = frame["id"].str.strip()
         issues.extend(_id_issues(frame, lines))
         return TableSnapshot(frame, lines, issues, extra, missing)
+
+    def _parsed(self, snapshot: TableSnapshot) -> TableView:
+        if snapshot.parsed is None:
+            models: list[CSVModel] = []
+            errors: list[dict[str, Any]] = []
+            positions: list[int] = []
+            records = snapshot.frame.to_dict("records")
+            for position, (row, line) in enumerate(zip(records, snapshot.line_numbers)):
+                try:
+                    models.append(self.spec.model.model_validate(row))
+                    positions.append(position)
+                except ValidationError as exc:
+                    errors.append({"id": row.get("id", ""), "line": line, "errors": _format_errors(exc)})
+            frame = snapshot.frame.iloc[positions].reset_index(drop=True)
+            snapshot.parsed = TableView(frame, models, errors)
+        return snapshot.parsed
+
+    def _prepare_changes(self, changes: dict[str, Any], record_id: str | None) -> dict[str, Any]:
+        changes = dict(changes)
+        if "id" in changes:
+            if record_id is None or str(changes["id"]).strip() != record_id:
+                raise RecordValidationError(
+                    "Record ids cannot be changed.",
+                    [{"index": None, "field": "id", "message": "Record ids cannot be changed."}],
+                )
+            changes.pop("id")
+        if "updated_at" in self.spec.columns:
+            changes.setdefault("updated_at", now())
+        return changes
 
     def _validate(self, data: BaseModel | dict[str, Any], index: int | None = None) -> CSVModel:
         payload = data.model_dump() if isinstance(data, BaseModel) else dict(data)
