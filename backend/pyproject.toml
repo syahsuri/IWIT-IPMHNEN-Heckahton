@@ -1,0 +1,16 @@
+[project]
+name = "iwit-backend"
+version = "0.1.0"
+description = "IWIT - Illegal Web Intelligence Tracker (FastAPI backend)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+filterwarnings = [
+    "error::pytest.PytestUnraisableExceptionWarning",
+    # Starlette nudges TestClient users toward a different HTTP client package;
+    # the project intentionally keeps httpx (spec requirement).
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

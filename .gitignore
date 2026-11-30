@@ -1,0 +1,20 @@
+# Tooling
+.tools/
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+
+# Research data stays local (may contain sensitive investigation notes)
+data/*.csv
+data/backups/*
+data/.locks/
+!data/backups/.gitkeep
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
