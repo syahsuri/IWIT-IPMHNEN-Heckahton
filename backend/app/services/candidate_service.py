@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from app.models.candidate import Candidate
-from app.models.enums import EvidenceQuality, InternalStatus, Priority, SubmissionStatus
+from app.models.enums import AIVerdict, EvidenceQuality, InternalStatus, Priority, SiteStatus, SubmissionStatus
 from app.schemas.candidates import (
     BulkUpdateResult,
     CandidateBulkChanges,
@@ -52,6 +52,8 @@ def list_candidates(
     submission_status: Iterable[SubmissionStatus] | None = None,
     priority: Iterable[Priority] | None = None,
     evidence_quality: Iterable[EvidenceQuality] | None = None,
+    site_status: Iterable[SiteStatus] | None = None,
+    ai_verdict: Iterable[AIVerdict] | None = None,
     duplicates_only: bool = False,
     sort: str = "created_at",
     order: str = "desc",
@@ -68,6 +70,8 @@ def list_candidates(
         submission_status=submission_status,
         priority=priority,
         evidence_quality=evidence_quality,
+        site_status=site_status,
+        ai_verdict=ai_verdict,
         duplicates_only=duplicates_only,
     )
     frame = sort_frame(frame, sort, order)
@@ -94,6 +98,8 @@ def _select(
     submission_status: Iterable[SubmissionStatus] | None = None,
     priority: Iterable[Priority] | None = None,
     evidence_quality: Iterable[EvidenceQuality] | None = None,
+    site_status: Iterable[SiteStatus] | None = None,
+    ai_verdict: Iterable[AIVerdict] | None = None,
     duplicates_only: bool = False,
 ):
     frame = filter_frame(
@@ -105,6 +111,8 @@ def _select(
             "submission_status": submission_status,
             "priority": priority,
             "evidence_quality": evidence_quality,
+            "site_status": site_status,
+            "ai_verdict": ai_verdict,
         },
         search=search,
         search_columns=SEARCH_COLUMNS,
@@ -250,6 +258,7 @@ def delete_candidate(storage: Storage, candidate_id: str, actor: str) -> None:
         )
     removed_evidence = storage.evidence.delete_where("candidate_id", candidate_id, reason="delete-candidate")
     storage.candidates.delete(candidate_id)
+    (storage.settings.intel_dir / f"{candidate_id}.json").unlink(missing_ok=True)
     log_activity(
         storage,
         actor,

@@ -11,6 +11,8 @@ export type InternalStatus =
   | "Discarded";
 export type Priority = "Low" | "Medium" | "High";
 export type EvidenceQuality = "Weak" | "Moderate" | "Strong";
+export type SiteStatus = "Live" | "Redirected" | "Protected" | "Blocked" | "Parked" | "Down" | "Error";
+export type AIVerdict = "Likely illegal" | "Uncertain" | "Likely legal";
 
 export interface HealthResponse {
   status: string;
@@ -140,10 +142,19 @@ export interface UrlCheck {
   error_message: string | null;
 }
 
+export interface RelatedMatch {
+  relation: "path_variant" | "subdomain_variant";
+  kind: "candidate" | "submission";
+  id: string;
+  normalized_url: string;
+  status: string;
+}
+
 export interface UrlDuplicateCheck extends UrlCheck {
   is_internal_duplicate: boolean;
   candidate_matches: CandidateSummary[];
   submission_matches: SubmissionSummary[];
+  related_matches?: RelatedMatch[];
   scope: "internal";
   note: string;
 }
@@ -181,6 +192,15 @@ export interface Candidate {
   submission_timestamp: string | null;
   official_rejection_reason: string;
   reviewer_notes: string;
+  site_status: SiteStatus | null;
+  site_checked_at: string | null;
+  site_title: string;
+  site_final_url: string;
+  ai_category: string;
+  ai_verdict: AIVerdict | null;
+  ai_confidence: number | null;
+  ai_summary: string;
+  ai_assessed_at: string | null;
   created_at: string;
   updated_at: string;
   duplicate: DuplicateInfo;
@@ -414,4 +434,216 @@ export interface ApiErrorBody {
   code: string;
   errors?: { field: string; message: string }[];
   [key: string]: unknown;
+}
+
+// ------------------------------------------------------------ site checks & AI
+
+export interface AIStatus {
+  configured: boolean;
+  model: string;
+  provider: string;
+}
+
+export interface SiteSnapshot {
+  requested_url: string;
+  status: SiteStatus;
+  checked_at: string;
+  final_url: string;
+  http_status: number | null;
+  title: string;
+  description: string;
+  text_excerpt: string;
+  redirect_chain: string[];
+  js_redirect: string;
+  outbound_domains: string[];
+  keyword_hits: Record<string, string[]>;
+  likely_category: string;
+  content_type: string;
+  bytes_read: number;
+  note: string;
+  error: string;
+}
+
+export interface AIAssessment {
+  category: string;
+  verdict: AIVerdict;
+  confidence: number;
+  summary: string;
+  indicators: string[];
+  evidence_notes: string;
+  model: string;
+  assessed_at: string;
+  used_site_snapshot: boolean;
+}
+
+export interface Intel {
+  site: SiteSnapshot | null;
+  ai: AIAssessment | null;
+}
+
+export interface SiteCheckResult {
+  candidate: Candidate;
+  site: SiteSnapshot;
+  evidence_id: string | null;
+}
+
+export interface AssessResult {
+  candidate: Candidate;
+  ai: AIAssessment;
+}
+
+export interface TriageItem {
+  id: string;
+  normalized_url: string;
+  site_status: SiteStatus | null;
+  site_note: string;
+  final_url: string;
+  evidence_id: string | null;
+  ai_category: string;
+  ai_verdict: AIVerdict | null;
+  ai_confidence: number | null;
+  ai_summary: string;
+  error: string;
+}
+
+export interface TriageResult {
+  items: TriageItem[];
+  checked: number;
+  assessed: number;
+  failed: number;
+}
+
+export interface TriageRequest {
+  ids: string[];
+  check_site: boolean;
+  assess: boolean;
+  save_evidence?: boolean;
+}
+
+// ------------------------------------------------------------------ discovery
+
+export type DiscoveryStatus = "new" | "recorded" | "submitted" | "invalid" | "ignored" | "shortener";
+
+export interface DiscoveryRow {
+  original: string;
+  status: DiscoveryStatus;
+  normalized: string | null;
+  domain: string | null;
+  base_domain: string | null;
+  reason: string;
+  existing_id: string | null;
+  related: RelatedMatch[];
+  seen_at: string | null;
+}
+
+export interface DiscoveryResult {
+  rows: DiscoveryRow[];
+  counts: Partial<Record<DiscoveryStatus, number>>;
+  found: number;
+}
+
+export interface SearchQuery {
+  query: string;
+  note: string;
+}
+
+export interface QueriesResult {
+  source: "ai" | "templates";
+  queries: SearchQuery[];
+  notice: string;
+}
+
+export interface AddCandidatesInput {
+  urls: string[];
+  category: string;
+  discovery_source: string;
+  researcher: string;
+  priority: Priority;
+}
+
+export interface AddCandidatesResult {
+  created: CandidateSummary[];
+  skipped: { url: string; reason: string; existing_id: string | null }[];
+}
+
+// ------------------------------------------------------------ bulk submissions
+
+export interface BulkSkipped {
+  url: string;
+  normalized_url: string | null;
+  code: string;
+  reason: string;
+  existing_id: string | null;
+}
+
+export interface SubmissionBulkResult {
+  items: Submission[];
+  skipped: BulkSkipped[];
+}
+
+// -------------------------------------------------------------- auto-discovery
+
+export type AutoJobKind = "crtsh" | "snowball";
+export type AutoJobStatus = "running" | "stopping" | "done" | "stopped" | "failed";
+
+export interface AutoJobProgress {
+  found: number;
+  added: number;
+  skipped: number;
+  checked: number;
+  reachable: number;
+  assessed: number;
+  likely_illegal: number;
+  errors: number;
+}
+
+export interface AutoJob {
+  id: string;
+  kind: AutoJobKind;
+  status: AutoJobStatus;
+  params: Record<string, unknown>;
+  actor: string;
+  started_at: string;
+  finished_at: string | null;
+  message: string;
+  progress: AutoJobProgress;
+  log: string[];
+  created_ids: string[];
+}
+
+export interface CrtshJobInput {
+  keywords: string[];
+  days: number;
+  max_per_keyword: number;
+  category: string;
+  assess: boolean;
+}
+
+export interface SnowballJobInput {
+  seed_ids: string[];
+  depth: number;
+  max_domains: number;
+  max_seeds: number;
+  assess: boolean;
+}
+
+export interface AutoSeed {
+  id: string;
+  normalized_url: string;
+  category: string;
+  site_status: SiteStatus | null;
+  internal_status: InternalStatus;
+  submission_status: SubmissionStatus;
+  ai_verdict: AIVerdict | null;
+  ai_confidence: number | null;
+  reason: string;
+}
+
+export interface SourceStat {
+  source: string;
+  candidates: number;
+  reachable: number;
+  likely_illegal: number;
+  submitted: number;
+  valid: number;
 }

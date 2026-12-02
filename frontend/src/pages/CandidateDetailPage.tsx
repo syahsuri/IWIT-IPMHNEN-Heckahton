@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { CandidateFormDialog } from "@/components/candidates/CandidateFormDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EvidenceList, SourceLink } from "@/components/evidence/EvidenceList";
+import { IntelCard } from "@/components/intel/IntelCard";
 import { OptionSelect } from "@/components/OptionSelect";
 import {
   DuplicateMarker,
@@ -137,6 +138,7 @@ function CandidateView({ candidate }: { candidate: CandidateDetail }) {
         <div className="space-y-4 lg:col-span-2">
           <InvestigationCard candidate={candidate} timeZone={timeZone} />
           <AssessmentCard candidate={candidate} />
+          <IntelCard candidate={candidate} timeZone={timeZone} />
           <EvidenceList candidateId={candidate.id} items={candidate.evidence} />
         </div>
         <div className="space-y-4">

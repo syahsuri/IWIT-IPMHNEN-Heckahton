@@ -183,3 +183,57 @@ def _is_ip_like(host: str) -> bool:
     # Shorthand / numeric forms browsers also resolve as IPv4, e.g. "127.1".
     labels = host.split(".")
     return all(label.isdigit() for label in labels if label) and any(labels)
+
+
+# Second-level suffixes under which the registrable domain has three labels
+# (``toko.co.id``). Not the full Public Suffix List: enough for the TLDs the
+# team meets, and only used for *warnings* about related URLs, never for the
+# competition's duplicate rule.
+_MULTI_LABEL_SUFFIXES = frozenset(
+    {
+        "co.id", "or.id", "ac.id", "go.id", "web.id", "my.id", "biz.id", "sch.id", "net.id",
+        "mil.id", "desa.id", "ponpes.id", "id.id",
+        "co.uk", "org.uk", "ac.uk", "com.au", "net.au", "com.br", "com.my", "com.sg", "com.ph",
+        "co.in", "com.vn", "co.jp", "com.cn", "com.hk", "co.kr", "co.za", "com.mx", "com.ar",
+        "com.tr", "com.tw", "co.th", "com.kh", "com.pk", "com.bd", "com.ng",
+    }
+)
+# Hosting platforms where every subdomain is a separate site run by a different
+# owner (``slotgacor.blogspot.com``): the subdomain is the "registrable" part.
+_SHARED_HOSTING_SUFFIXES = frozenset(
+    {
+        "blogspot.com", "wordpress.com", "github.io", "gitlab.io", "netlify.app", "vercel.app",
+        "pages.dev", "workers.dev", "web.app", "firebaseapp.com", "weebly.com", "wixsite.com",
+        "glitch.me", "herokuapp.com", "onrender.com", "carrd.co", "webflow.io", "framer.website",
+        "notion.site", "mystrikingly.com", "square.site", "jimdosite.com", "site123.me",
+        "000webhostapp.com", "tumblr.com", "medium.com", "substack.com", "linktr.ee",
+    }
+)
+
+
+def base_domain(host: str) -> str:
+    """Approximate registrable domain of a normalized host.
+
+    ``blog.tokobudi.id`` -> ``tokobudi.id``; ``toko.co.id`` stays ``toko.co.id``;
+    ``a.b.blogspot.com`` -> ``b.blogspot.com``.
+    """
+    labels = host.lower().split(".")
+    if len(labels) > 2 and ".".join(labels[-2:]) in (_SHARED_HOSTING_SUFFIXES | _MULTI_LABEL_SUFFIXES):
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
+
+def url_relation(a: str, b: str) -> str | None:
+    """How two *different* normalized URLs relate, or ``None`` when unrelated.
+
+    ``"path_variant"``: same host, different path (``situs.id/a`` vs ``situs.id/b``).
+    ``"subdomain_variant"``: different host under the same registrable domain.
+    """
+    if a == b:
+        return None
+    host_a, host_b = a.split("/", 1)[0], b.split("/", 1)[0]
+    if host_a == host_b:
+        return "path_variant"
+    if base_domain(host_a) == base_domain(host_b):
+        return "subdomain_variant"
+    return None

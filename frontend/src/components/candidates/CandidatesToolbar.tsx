@@ -8,7 +8,9 @@ import { Switch } from "@/components/ui/switch";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   activeFilterCount,
+  AI_VERDICTS,
   INTERNAL_STATUSES,
+  SITE_STATUSES,
   PRIORITIES,
   QUALITIES,
   SUBMISSION_STATUSES,
@@ -73,6 +75,8 @@ export function CandidatesToolbar({
       />
       <MultiSelectFilter label="Priority" options={asOptions(PRIORITIES)} {...list("priority")} />
       <MultiSelectFilter label="Evidence" options={asOptions(QUALITIES)} {...list("evidence_quality")} />
+      <MultiSelectFilter label="Site" options={asOptions(SITE_STATUSES)} {...list("site_status")} />
+      <MultiSelectFilter label="AI verdict" options={asOptions(AI_VERDICTS)} {...list("ai_verdict")} />
       <div className="flex items-center gap-2 px-1">
         <Switch id={switchId} checked={query.duplicates_only} onCheckedChange={(on) => onChange({ duplicates_only: on })} />
         <Label htmlFor={switchId} className="text-sm font-normal">
@@ -94,6 +98,8 @@ export function CandidatesToolbar({
               submission_status: [],
               priority: [],
               evidence_quality: [],
+              site_status: [],
+              ai_verdict: [],
               duplicates_only: false,
             });
           }}

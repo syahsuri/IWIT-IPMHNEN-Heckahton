@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Compass,
   FileSpreadsheet,
   Globe,
   HardDrive,
@@ -29,6 +30,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Investigation",
     items: [
+      { to: "/discovery", label: "Discovery", icon: Compass, description: "Find candidates from text, certificate logs and search" },
       { to: "/candidates", label: "Candidates", icon: Globe, description: "Websites under investigation" },
       { to: "/research", label: "Research", icon: BookOpen, description: "Public sources and research notes" },
     ],

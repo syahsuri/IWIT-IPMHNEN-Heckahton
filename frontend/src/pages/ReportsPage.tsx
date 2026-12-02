@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Download, FileSpreadsheet, Info, Upload } from "lucide-react";
-import { useId } from "react";
+import { Download, FileSpreadsheet, FileText, Info, Upload } from "lucide-react";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDisplayTimeZone } from "@/hooks/queries";
 import { errorMessage } from "@/lib/errors";
@@ -41,6 +42,8 @@ export default function ReportsPage() {
           nothing is executed when a file is opened. The CSV data files remain the source of truth.
         </span>
       </p>
+
+      <WriteupCard />
 
       {isPending && <Skeleton className="h-64 rounded-xl" />}
       {error && <p role="alert" className="text-sm text-destructive">{errorMessage(error)}</p>}
@@ -85,6 +88,38 @@ function ReportGroup({ title, reports }: { title: string; reports: ReportInfo[] 
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** Markdown draft of the write-up the top three teams must hand in. */
+function WriteupCard() {
+  const id = useId();
+  const [team, setTeam] = useState("");
+  return (
+    <section aria-labelledby={`${id}-h`} className="mb-4 rounded-xl border bg-card p-5 shadow-xs">
+      <div className="flex flex-wrap items-end gap-4">
+        <div className="min-w-0 flex-1 basis-80">
+          <h2 id={`${id}-h`} className="flex items-center gap-2 text-sm font-semibold">
+            <FileText className="size-4 text-muted-foreground" aria-hidden /> Competition write-up (draft)
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Markdown in Indonesian: results, team, methodology, sources, statistics, daily timeline, rejection reasons and
+            compliance, built from the current data. Sections marked “Lengkapi oleh tim” are for the team's own narrative.
+          </p>
+        </div>
+        <div className="grid gap-1">
+          <label htmlFor={`${id}-team`} className="text-xs font-medium">
+            Team name
+          </label>
+          <Input id={`${id}-team`} value={team} onChange={(e) => setTeam(e.target.value)} className="h-8 w-56" placeholder="e.g. Developer Dadakan" />
+        </div>
+        <Button asChild size="sm">
+          <a href={api.reports.writeupUrl(team)} download aria-label="Download write-up draft as Markdown">
+            <Download aria-hidden /> Markdown
+          </a>
+        </Button>
+      </div>
     </section>
   );
 }

@@ -11,6 +11,7 @@ import { ApiError } from "@/services/api";
 // Every page loads on demand (the layout provides the Suspense fallback), so the
 // shell appears immediately and each workspace only downloads its own code.
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
+const DiscoveryPage = lazy(() => import("@/pages/DiscoveryPage"));
 const CandidatesPage = lazy(() => import("@/pages/CandidatesPage"));
 const CandidateImportPage = lazy(() => import("@/pages/CandidateImportPage"));
 const CandidateDetailPage = lazy(() => import("@/pages/CandidateDetailPage"));
@@ -28,6 +29,7 @@ export function AppRoutes() {
         <Route path="candidates" element={<CandidatesPage />} />
         <Route path="candidates/import" element={<CandidateImportPage />} />
         <Route path="candidates/:candidateId" element={<CandidateDetailPage />} />
+        <Route path="discovery" element={<DiscoveryPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="research" element={<ResearchPage />} />
         <Route path="submissions" element={<SubmissionsPage />} />

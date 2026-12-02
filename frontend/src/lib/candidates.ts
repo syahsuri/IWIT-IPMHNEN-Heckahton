@@ -1,4 +1,4 @@
-import type { EvidenceQuality, InternalStatus, Priority, SubmissionStatus } from "@/types/api";
+import type { AIVerdict, EvidenceQuality, InternalStatus, Priority, SiteStatus, SubmissionStatus } from "@/types/api";
 
 export const INTERNAL_STATUSES: InternalStatus[] = [
   "New",
@@ -11,6 +11,8 @@ export const INTERNAL_STATUSES: InternalStatus[] = [
 export const SUBMISSION_STATUSES: SubmissionStatus[] = ["Not Submitted", "Pending", "Valid", "Rejected", "Duplicate"];
 export const PRIORITIES: Priority[] = ["High", "Medium", "Low"];
 export const QUALITIES: EvidenceQuality[] = ["Strong", "Moderate", "Weak"];
+export const SITE_STATUSES: SiteStatus[] = ["Live", "Redirected", "Protected", "Blocked", "Parked", "Down", "Error"];
+export const AI_VERDICTS: AIVerdict[] = ["Likely illegal", "Uncertain", "Likely legal"];
 export const PAGE_SIZES = [25, 50, 100, 200] as const;
 
 /** Statuses that require documented evidence (enforced by the API). */
@@ -26,6 +28,10 @@ export const SORT_FIELDS = [
   "researcher",
   "internal_status",
   "submission_status",
+  "site_status",
+  "ai_verdict",
+  "ai_confidence",
+  "ai_assessed_at",
   "id",
 ] as const;
 export type SortField = (typeof SORT_FIELDS)[number];
@@ -38,6 +44,8 @@ export const LIST_FILTERS = [
   "submission_status",
   "priority",
   "evidence_quality",
+  "site_status",
+  "ai_verdict",
 ] as const;
 export type ListFilter = (typeof LIST_FILTERS)[number];
 
@@ -51,6 +59,8 @@ export interface CandidateQuery {
   submission_status: string[];
   priority: string[];
   evidence_quality: string[];
+  site_status: string[];
+  ai_verdict: string[];
   duplicates_only: boolean;
   sort: SortField;
   order: SortOrder;
@@ -66,6 +76,8 @@ export const DEFAULT_QUERY: CandidateQuery = {
   submission_status: [],
   priority: [],
   evidence_quality: [],
+  site_status: [],
+  ai_verdict: [],
   duplicates_only: false,
   sort: "created_at",
   order: "desc",
@@ -76,6 +88,8 @@ const ALLOWED_VALUES: Partial<Record<ListFilter, readonly string[]>> = {
   submission_status: SUBMISSION_STATUSES,
   priority: PRIORITIES,
   evidence_quality: QUALITIES,
+  site_status: SITE_STATUSES,
+  ai_verdict: AI_VERDICTS,
 };
 
 /** Read list state from the page URL, discarding anything invalid. */

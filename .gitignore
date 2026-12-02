@@ -7,12 +7,17 @@ __pycache__/
 frontend/node_modules/
 frontend/dist/
 
+# Secrets (AI API key)
+backend/.env
+.env
+
 # Research data stays local (may contain sensitive investigation notes)
 data/*.csv
 data/backups/*
 data/.locks/
 data/evidence_files/
 data/.imports/
+data/intel/
 !data/backups/.gitkeep
 
 # Editors / OS

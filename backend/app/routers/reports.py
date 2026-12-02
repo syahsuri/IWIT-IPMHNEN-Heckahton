@@ -8,7 +8,7 @@ from fastapi import APIRouter, File, Query, Response, UploadFile
 from app.dependencies import ActorDep, StorageDep
 from app.models.enums import EvidenceQuality, InternalStatus, Priority, SubmissionStatus
 from app.schemas.imports import ImportCommitIn, ImportPreviewOut, ImportResultOut, ReportOut
-from app.services import import_service, report_service
+from app.services import import_service, report_service, writeup_service
 
 router = APIRouter(tags=["reports"])
 
@@ -26,6 +26,13 @@ def _download(content: bytes, media_type: str, filename: str) -> Response:
 @router.get("/api/reports", response_model=list[ReportOut])
 def list_reports():
     return [ReportOut(**{**asdict(r), "formats": list(r.formats)}) for r in report_service.catalog()]
+
+
+@router.get("/api/writeup")
+def download_writeup(storage: StorageDep, team_name: str = Query("", max_length=100)):
+    """Markdown draft of the competition write-up (Indonesian), built from the team's data."""
+    content = writeup_service.build_markdown(storage, team_name.strip()).encode("utf-8")
+    return _download(content, "text/markdown; charset=utf-8", "iwit-writeup.md")
 
 
 @router.get("/api/reports/{key}")

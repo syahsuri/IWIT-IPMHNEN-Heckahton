@@ -75,7 +75,7 @@ one small chunk per page; the chart library is only downloaded with the dashboar
 
 | File | Id prefix | Model |
 |---|---|---|
-| candidates.csv | CAN- | `Candidate` |
+| candidates.csv | CAN- | `Candidate` (incl. system-written `site_*` / `ai_*` columns) |
 | submissions.csv | SUB- | `Submission` |
 | team_members.csv | MEM- | `TeamMember` |
 | evidence.csv | EVD- | `Evidence` |
@@ -144,6 +144,58 @@ reported as orphaned by the data check).
 
 **Evidence files.** PNG/JPG/WEBP/GIF/PDF/TXT up to 10 MB in `data/evidence_files/<id>/`. Served
 only from that folder, with `nosniff` and a sandboxing CSP; manual references are never resolved.
+
+## Discovery, site checks and the AI assistant
+
+**Site check** (`site_check_service.py`). One GET of `https://<normalized URL>` (falls back to
+`http://`), following at most 5 HTTP redirects and one `<meta refresh>`; script redirects are only
+recorded. Every hop must be http/https on a default port, without credentials, and its host must
+resolve only to global IP addresses — so a redirect can never point the check at the team's own
+network (SSRF). Responses are capped at 1.5 MB; TLS is not verified (read-only visit; many suspect
+sites have broken certificates). Classification order: block page (ISP / TrustPositif markers) →
+bot challenge → parked → 5xx → 4xx → redirected to another registrable domain → live. Keyword hits
+per category are a triage hint only. HTML is parsed with the standard library.
+
+**AI** (`ai_service.py`). Any OpenAI-compatible `/chat/completions` endpoint (DeepSeek by default)
+through `httpx`; no SDK. The reply's JSON is extracted tolerantly (think-blocks, code fences, prose
+around it) and normalized: unknown verdicts become *Uncertain*, confidence is clamped to 0–100 (a
+0–1 answer is scaled) and capped at 40 when there was no page snapshot. Errors map to
+`503 ai_not_configured`, `502 ai_auth / ai_rate_limited / ai_timeout / ai_bad_reply`.
+
+**Intel storage** (`intel_service.py`). The latest snapshot and assessment per candidate live in
+`data/intel/<id>.json` (regenerable, not backed up, deleted with the candidate). A summary is
+written to the candidate's `site_*` / `ai_*` columns for filtering and sorting. These writes keep
+`updated_at`, because they are not human edits: a teammate's open edit dialog is not invalidated.
+Batch triage runs checks and AI calls in thread pools and writes candidates once (`update_rows`,
+no backup — the data is regenerable). A reachable site's capture becomes an evidence record with
+a `.txt` file. Advice never touches `internal_status`.
+
+**Discovery** (`discovery_service.py`). Regex extraction after de-obfuscation (`[.]`, `(dot)`,
+`hxxp`), file-name suffixes skipped, e-mail addresses excluded. Classification uses the
+competition normalizer, a list of common platforms / shorteners, and `base_domain()` — an
+approximate registrable domain (`co.id`-style suffixes, shared hosting such as `blogspot.com`
+where each subdomain is a separate site) used only for **variant warnings**, never for the
+competition's duplicate rule. crt.sh is queried once per search (`%keyword%`, non-expired,
+deduplicated), filtered to certificates issued in the last N days.
+
+**Auto-discovery** (`auto_discovery_service.py`, `/api/auto`). Source modules (`_run_crtsh`,
+`_run_snowball`, registered in `RUNNERS`) produce host names; one shared `_ingest()` classifies
+them, adds the new ones (`discovery_source` = `Auto crt.sh: …` / `Auto snowball: from … (depth N)`,
+no backup per batch), then runs `intel_service.triage()` in chunks of 10. Jobs run in a daemon
+thread per job, managed by a `JobManager` per data directory: one active job per kind (409
+`job_running`), cooperative stop flag checked between steps, last 20 finished jobs kept in memory
+only. Snowball is a breadth-first walk over redirect targets and front-page outbound domains of
+seeds (`suggest_seeds`: reachable + team-approved / valid / AI likely illegal / strong keywords),
+expanding only from new candidates that `looks_illegal()`, bounded by depth ≤ 3 and a new-domain
+budget. Pauses (`sleep`, monkeypatched in tests): 5 s between crt.sh keywords (plus one retry when
+crt.sh answers an empty list), 1 s between snowball steps. `source_stats()` groups all candidates
+by source family for the performance table.
+
+**Bulk submissions.** `POST /submissions/bulk` records many URLs with one shared time in one
+write, skipping invalid / repeated / already-submitted URLs; `POST /submissions/bulk-status`
+updates each URL's latest submission. Candidates are re-synced in one write.
+
+**Write-up** (`writeup_service.py`). Markdown generated on request from the tables.
 
 ## Storage guarantees
 

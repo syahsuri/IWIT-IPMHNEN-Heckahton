@@ -16,6 +16,7 @@ import {
   QualityMeter,
   SubmissionStatusBadge,
 } from "@/components/StatusBadges";
+import { AIVerdictBadge, SiteStatusBadge } from "@/components/intel/IntelBadges";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -34,7 +35,17 @@ const label = (c: Candidate) => `${c.normalized_url} (${c.id})`;
 // Paging and sorting happen on the server; the table only owns row selection.
 const features = tableFeatures({ rowSelectionFeature });
 const column = createColumnHelper<typeof features, Candidate>();
-const SORTABLE = new Set<string>(["domain", "category", "researcher", "internal_status", "priority", "submission_status", "discovery_date"]);
+const SORTABLE = new Set<string>([
+  "domain",
+  "category",
+  "researcher",
+  "internal_status",
+  "priority",
+  "submission_status",
+  "discovery_date",
+  "site_status",
+  "ai_confidence",
+]);
 
 export function CandidatesTable({
   rows,
@@ -115,6 +126,17 @@ export function CandidatesTable({
       column.display({ id: "internal_status", header: "Review", cell: ({ row }) => <InternalStatusBadge status={row.original.internal_status} /> }),
       column.display({ id: "priority", header: "Priority", cell: ({ row }) => <PriorityLabel priority={row.original.priority} /> }),
       column.display({ id: "evidence", header: "Evidence", cell: ({ row }) => <QualityMeter quality={row.original.evidence_quality} /> }),
+      column.display({ id: "site_status", header: "Site", cell: ({ row }) => <SiteStatusBadge status={row.original.site_status} /> }),
+      column.display({
+        id: "ai_confidence",
+        header: "AI",
+        cell: ({ row: { original: c } }) => (
+          <div className="min-w-0">
+            <AIVerdictBadge verdict={c.ai_verdict} confidence={c.ai_confidence} />
+            {c.ai_category && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{c.ai_category}</p>}
+          </div>
+        ),
+      }),
       column.display({
         id: "submission_status",
         header: "Official",
@@ -167,7 +189,7 @@ export function CandidatesTable({
 
   return (
     <div className={cn("overflow-x-auto rounded-xl border bg-card shadow-xs transition-opacity", busy && "opacity-70")}>
-      <table aria-label="Candidates" className="w-full min-w-[960px] text-sm">
+      <table aria-label="Candidates" className="w-full min-w-[1180px] text-sm">
         <thead className="sticky top-0 z-10 bg-card">
           {table.getHeaderGroups().map((group) => (
             <tr key={group.id} className="border-b">

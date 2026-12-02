@@ -6,7 +6,16 @@ from app.dependencies import ActorDep, ExpectedVersionDep, StorageDep
 from app.models.enums import OfficialStatus
 from app.models.submission import Submission
 from app.schemas.common import Page, SortOrder
-from app.schemas.submissions import SubmissionCreate, SubmissionSortField, SubmissionStatusUpdate, SubmissionUpdate
+from app.schemas.submissions import (
+    BulkSkipped,
+    SubmissionBulkCreate,
+    SubmissionBulkResult,
+    SubmissionBulkStatus,
+    SubmissionCreate,
+    SubmissionSortField,
+    SubmissionStatusUpdate,
+    SubmissionUpdate,
+)
 from app.services import submission_service
 from app.services.scoring_engine import ScoreSummary
 
@@ -47,6 +56,24 @@ def record_submission(
 ):
     """Record a submission a team member already made through the official competition form."""
     return submission_service.create_submission(storage, body, actor, allow_duplicate)
+
+
+@router.post("/bulk", response_model=SubmissionBulkResult, status_code=status.HTTP_201_CREATED)
+def record_bulk(body: SubmissionBulkCreate, storage: StorageDep, actor: ActorDep):
+    """Record several URLs just submitted on the official form (one shared submission time)."""
+    items, skipped = submission_service.bulk_create_submissions(
+        storage, body.urls, body.submitted_by, actor, body.submitted_at, body.allow_duplicate
+    )
+    return SubmissionBulkResult(items=items, skipped=[BulkSkipped(**s) for s in skipped])
+
+
+@router.post("/bulk-status", response_model=SubmissionBulkResult)
+def bulk_status(body: SubmissionBulkStatus, storage: StorageDep, actor: ActorDep):
+    """Apply one official decision to the latest submission of each listed URL."""
+    items, skipped = submission_service.bulk_set_status(
+        storage, body.urls, body.official_status, actor, body.rejection_reason
+    )
+    return SubmissionBulkResult(items=items, skipped=[BulkSkipped(**s) for s in skipped])
 
 
 @router.get("/score", response_model=ScoreSummary)

@@ -5,11 +5,11 @@ from fastapi import APIRouter
 from app.dependencies import StorageDep
 from app.schemas.candidates import CandidateSummary
 from app.schemas.submissions import SubmissionSummary
-from app.schemas.urls import UrlBatchRequest, URLCheckOut, UrlDuplicateCheck, UrlRequest
+from app.schemas.urls import RelatedMatch, UrlBatchRequest, URLCheckOut, UrlDuplicateCheck, UrlRequest
 from app.services.csv_storage import Storage
 from app.services.duplicate_detector import INTERNAL_SCOPE_NOTE, find_matches
 from app.services.submission_service import submission_order
-from app.services.url_normalizer import validate_url
+from app.services.url_normalizer import base_domain, url_relation, validate_url
 
 router = APIRouter(prefix="/api/urls", tags=["urls"])
 
@@ -56,5 +56,27 @@ def _duplicate_check(storage: Storage, url: str, candidates, submissions) -> Url
         is_internal_duplicate=bool(candidate_matches or submission_matches),
         candidate_matches=[CandidateSummary.of(c) for c in candidate_matches],
         submission_matches=[SubmissionSummary.of(s) for s in submission_matches],
+        related_matches=related_matches(fields["normalized"], candidates, submissions),
         note=INTERNAL_SCOPE_NOTE,
     )
+
+
+def related_matches(normalized: str, candidates, submissions, limit: int = 20) -> list[RelatedMatch]:
+    """Team records for a different path on the same host, or another subdomain of the same domain.
+
+    The competition counts these as different links, but the organizers may judge
+    a mere variant of an already-reported site as not valid - worth a second look.
+    """
+    base = base_domain(normalized.split("/", 1)[0])
+    found: list[RelatedMatch] = []
+    for kind, records in (("submission", submissions), ("candidate", candidates)):
+        for record in records:
+            if base_domain(record.normalized_url.split("/", 1)[0]) != base:
+                continue
+            relation = url_relation(normalized, record.normalized_url)
+            if relation:
+                status = record.official_status.value if kind == "submission" else record.internal_status.value
+                found.append(RelatedMatch(relation=relation, kind=kind, id=record.id, normalized_url=record.normalized_url, status=status))
+                if len(found) >= limit:
+                    return found
+    return found

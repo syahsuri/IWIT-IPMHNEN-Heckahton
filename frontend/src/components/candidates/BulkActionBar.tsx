@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { CircleCheck, LoaderCircle, X } from "lucide-react";
 import { motion } from "framer-motion";
 
+import { TriageControls } from "@/components/intel/TriageControls";
 import { OptionSelect } from "@/components/OptionSelect";
 import { Button } from "@/components/ui/button";
 import { useInvalidateResearchData } from "@/hooks/queries";
@@ -90,6 +91,10 @@ export function BulkActionBar({
       <Button variant="ghost" size="sm" className="ml-auto h-8" onClick={onClear}>
         <X aria-hidden /> Clear selection
       </Button>
+      <div className="flex w-full flex-wrap items-center gap-2 border-t border-ring/20 pt-2">
+        <span className="text-xs text-muted-foreground">Triage:</span>
+        <TriageControls ids={ids} />
+      </div>
     </motion.div>
   );
 }

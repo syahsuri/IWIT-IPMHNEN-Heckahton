@@ -30,6 +30,15 @@ export function candidateFixture(overrides: Partial<Candidate> = {}): Candidate 
     submission_timestamp: null,
     official_rejection_reason: "",
     reviewer_notes: "",
+    site_status: null,
+    site_checked_at: null,
+    site_title: "",
+    site_final_url: "",
+    ai_category: "",
+    ai_verdict: null,
+    ai_confidence: null,
+    ai_summary: "",
+    ai_assessed_at: null,
     created_at: "2026-11-20T09:00:00+07:00",
     updated_at: "2026-11-20T09:00:00+07:00",
     duplicate: { is_duplicate: false, group_size: 1, first_record_id: null, is_first: true },
@@ -193,6 +202,7 @@ export const shellRoutes = {
   "GET /api/health": { status: "ok", version: "0.1.0", tables: {} },
   "GET /api/system/info": { version: "0.1.0", data_dir: "x", timezone: "Asia/Jakarta", backup_retention: 50, row_counts: {} },
   "GET /api/team": [memberFixture(), memberFixture({ id: "MEM-000002", name: "Budi", assigned_category: "Phishing" })],
+  "GET /api/ai/status": { configured: false, model: "deepseek-chat", provider: "api.deepseek.com" },
 };
 
 export function dashboardFixture(overrides: Partial<Dashboard> = {}): Dashboard {

@@ -22,6 +22,10 @@ CandidateSortField = Literal[
     "researcher",
     "internal_status",
     "submission_status",
+    "site_status",
+    "ai_verdict",
+    "ai_confidence",
+    "ai_assessed_at",
     "id",
 ]
 

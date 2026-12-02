@@ -14,6 +14,7 @@ import {
   sourceFixture,
   submissionFixture,
 } from "@/test/fixtures";
+import { autoRoutes } from "@/test/autoFixtures";
 import { renderApp } from "@/test/render";
 
 /** Run axe on the whole document. Color contrast needs real layout, so it is checked visually instead. */
@@ -38,6 +39,7 @@ const routes = {
   "GET /api/system/consistency": { checked_at: "2026-11-30T12:00:00+07:00", ok: true, counts: { error: 0, warning: 0, info: 0 }, tables: {}, issues: [] },
   "GET /api/system/backups": [],
   "GET /api/team": [memberFixture()],
+  ...autoRoutes,
 };
 
 const pages: [string, string][] = [
@@ -45,6 +47,8 @@ const pages: [string, string][] = [
   ["/candidates", "Candidates"],
   ["/candidates/CAN-000001", "tokobudi.id"],
   ["/candidates/import", "Import candidates"],
+  ["/discovery", "Discovery"],
+  ["/discovery?tab=auto", "Discovery"],
   ["/submissions", "Submissions"],
   ["/research", "Research"],
   ["/team", "Team"],

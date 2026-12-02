@@ -1,5 +1,22 @@
 import type {
   ActivityLog,
+  AddCandidatesInput,
+  AddCandidatesResult,
+  AIStatus,
+  AssessResult,
+  AutoJob,
+  AutoSeed,
+  CrtshJobInput,
+  SnowballJobInput,
+  SourceStat,
+  DiscoveryResult,
+  Intel,
+  OfficialStatus,
+  QueriesResult,
+  SiteCheckResult,
+  SubmissionBulkResult,
+  TriageRequest,
+  TriageResult,
   ApiErrorBody,
   BackupInfo,
   BulkUpdateResult,
@@ -144,6 +161,39 @@ export const api = {
       request<Submission>(`/submissions/${enc(id)}/status`, { method: "PATCH", json: body }),
     remove: (id: string) => request<void>(`/submissions/${enc(id)}`, { method: "DELETE" }),
     score: () => request<ScoreSummary>("/submissions/score"),
+    bulkCreate: (body: { urls: string[]; submitted_by: string; submitted_at?: string | null; allow_duplicate?: boolean }) =>
+      request<SubmissionBulkResult>("/submissions/bulk", { method: "POST", json: body }),
+    bulkStatus: (body: { urls: string[]; official_status: OfficialStatus; rejection_reason?: string }) =>
+      request<SubmissionBulkResult>("/submissions/bulk-status", { method: "POST", json: body }),
+  },
+  intel: {
+    aiStatus: () => request<AIStatus>("/ai/status"),
+    get: (candidateId: string) => request<Intel>(`/candidates/${enc(candidateId)}/intel`),
+    siteCheck: (candidateId: string, saveEvidence = true) =>
+      request<SiteCheckResult>(`/candidates/${enc(candidateId)}/site-check`, { method: "POST", json: { save_evidence: saveEvidence } }),
+    assess: (candidateId: string) => request<AssessResult>(`/candidates/${enc(candidateId)}/ai-assess`, { method: "POST" }),
+    triage: (body: TriageRequest) => request<TriageResult>("/triage", { method: "POST", json: body }),
+  },
+  discovery: {
+    extract: (text: string, keepPath: boolean) =>
+      request<DiscoveryResult>("/discovery/extract", { method: "POST", json: { text, keep_path: keepPath } }),
+    classify: (urls: string[], keepPath = false) =>
+      request<DiscoveryResult>("/discovery/classify", { method: "POST", json: { urls, keep_path: keepPath } }),
+    ctSearch: (keyword: string, days: number) =>
+      request<DiscoveryResult>("/discovery/ct-search", { method: "POST", json: { keyword, days } }),
+    queries: (body: { category: string; keywords: string; count: number; use_ai: boolean }) =>
+      request<QueriesResult>("/discovery/queries", { method: "POST", json: body }),
+    addCandidates: (body: AddCandidatesInput) =>
+      request<AddCandidatesResult>("/discovery/candidates", { method: "POST", json: body }),
+  },
+  auto: {
+    jobs: () => request<AutoJob[]>("/auto/jobs"),
+    job: (id: string) => request<AutoJob>(`/auto/jobs/${enc(id)}`),
+    startCrtsh: (body: CrtshJobInput) => request<AutoJob>("/auto/crtsh", { method: "POST", json: body }),
+    startSnowball: (body: SnowballJobInput) => request<AutoJob>("/auto/snowball", { method: "POST", json: body }),
+    stop: (id: string) => request<AutoJob>(`/auto/jobs/${enc(id)}/stop`, { method: "POST" }),
+    seeds: (limit = 30) => request<AutoSeed[]>(`/auto/seeds?limit=${limit}`),
+    sources: () => request<SourceStat[]>("/auto/sources"),
   },
   team: {
     list: () => request<TeamMember[]>("/team"),
@@ -180,6 +230,7 @@ export const api = {
       filters?.forEach((value, name) => params.append(name, value));
       return `/api/reports/${enc(key)}?${params}`;
     },
+    writeupUrl: (teamName: string) => `/api/writeup${teamName.trim() ? `?team_name=${enc(teamName.trim())}` : ""}`,
   },
   imports: {
     preview: (file: File) => {

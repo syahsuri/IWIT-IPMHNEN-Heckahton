@@ -1,8 +1,9 @@
-import { Info, Plus } from "lucide-react";
+import { Info, ListChecks, ListPlus, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { PageHeader } from "@/components/PageHeader";
+import { BulkRecordDialog, BulkStatusDialog } from "@/components/submissions/BulkDialogs";
 import { Chronology } from "@/components/submissions/Chronology";
 import { ReadyQueue } from "@/components/submissions/ReadyQueue";
 import { ScorePanel } from "@/components/submissions/ScorePanel";
@@ -26,6 +27,8 @@ export default function SubmissionsPage() {
   const queueParams = useMemo(readyQueueParams, []);
   const queue = useCandidates(queueParams);
   const [dialog, setDialog] = useState<{ candidate?: Candidate; submission?: Submission } | null>(null);
+  const [bulkRecord, setBulkRecord] = useState<string | null>(null);
+  const [bulkStatus, setBulkStatus] = useState(false);
 
   return (
     <>
@@ -33,9 +36,17 @@ export default function SubmissionsPage() {
         title="Submissions"
         description="Official submissions and the statuses the organizers assign to them"
         actions={
-          <Button onClick={() => setDialog({})}>
-            <Plus aria-hidden /> Record submission
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => setBulkStatus(true)}>
+              <ListChecks aria-hidden /> Update statuses
+            </Button>
+            <Button variant="outline" onClick={() => setBulkRecord("")}>
+              <ListPlus aria-hidden /> Record several
+            </Button>
+            <Button onClick={() => setDialog({})}>
+              <Plus aria-hidden /> Record submission
+            </Button>
+          </>
         }
       />
 
@@ -63,7 +74,12 @@ export default function SubmissionsPage() {
           <SubmissionsList onEdit={(submission) => setDialog({ submission })} />
         </TabsContent>
         <TabsContent value="queue" className="mt-4">
-          <ReadyQueue items={queue.data?.items} loading={queue.isPending} onRecord={(candidate) => setDialog({ candidate })} />
+          <ReadyQueue
+            items={queue.data?.items}
+            loading={queue.isPending}
+            onRecord={(candidate) => setDialog({ candidate })}
+            onBulkRecord={(urls) => setBulkRecord(urls)}
+          />
         </TabsContent>
         <TabsContent value="chronology" className="mt-4">
           <Chronology score={score} timeZone={timeZone} />
@@ -76,6 +92,8 @@ export default function SubmissionsPage() {
         candidate={dialog?.candidate}
         submission={dialog?.submission}
       />
+      <BulkRecordDialog open={bulkRecord !== null} onOpenChange={(open) => !open && setBulkRecord(null)} initialUrls={bulkRecord ?? ""} />
+      <BulkStatusDialog open={bulkStatus} onOpenChange={setBulkStatus} />
     </>
   );
 }

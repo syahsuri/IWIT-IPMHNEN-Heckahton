@@ -11,6 +11,11 @@ from app.services.csv_storage import CSVStore, Storage
 @pytest.fixture(autouse=True)
 def _default_timezone(monkeypatch):
     monkeypatch.delenv("IWIT_TIMEZONE", raising=False)
+    # Never read the developer's backend/.env (it may hold a real AI key) and
+    # never reach a real AI service from tests.
+    monkeypatch.setenv("IWIT_IGNORE_ENV_FILE", "1")
+    for name in ("IWIT_AI_API_KEY", "IWIT_AI_BASE_URL", "IWIT_AI_MODEL"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

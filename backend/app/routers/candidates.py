@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, Response, status
 
 from app.dependencies import ActorDep, ExpectedVersionDep, StorageDep
-from app.models.enums import EvidenceQuality, InternalStatus, Priority, SubmissionStatus
+from app.models.enums import AIVerdict, EvidenceQuality, InternalStatus, Priority, SiteStatus, SubmissionStatus
 from app.models.evidence import Evidence
 from app.schemas.candidates import (
     BulkUpdateResult,
@@ -37,6 +37,8 @@ def list_candidates(
     submission_status: list[SubmissionStatus] | None = Query(None),
     priority: list[Priority] | None = Query(None),
     evidence_quality: list[EvidenceQuality] | None = Query(None),
+    site_status: list[SiteStatus] | None = Query(None),
+    ai_verdict: list[AIVerdict] | None = Query(None),
     duplicates_only: bool = False,
     sort: CandidateSortField = "created_at",
     order: SortOrder = "desc",
@@ -52,6 +54,8 @@ def list_candidates(
         submission_status=submission_status,
         priority=priority,
         evidence_quality=evidence_quality,
+        site_status=site_status,
+        ai_verdict=ai_verdict,
         duplicates_only=duplicates_only,
         sort=sort,
         order=order,

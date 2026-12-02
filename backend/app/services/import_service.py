@@ -64,6 +64,16 @@ _DERIVED = {
     "officialrejectionreason",
     "createdat",
     "updatedat",
+    # written by site checks / the AI assistant, never imported
+    "sitestatus",
+    "sitecheckedat",
+    "sitetitle",
+    "sitefinalurl",
+    "aicategory",
+    "aiverdict",
+    "aiconfidence",
+    "aisummary",
+    "aiassessedat",
 }
 _ENUMS: dict[str, dict[str, str]] = {
     "internal_status": {s.value.lower(): s.value for s in InternalStatus} | {"ready": "Ready to Submit"},

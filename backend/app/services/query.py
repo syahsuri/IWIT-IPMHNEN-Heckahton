@@ -7,8 +7,12 @@ from collections.abc import Iterable, Mapping
 import pandas as pd
 
 PRIORITY_RANK = {"Low": 0, "Medium": 1, "High": 2}
-DATETIME_COLUMNS = {"created_at", "updated_at", "submitted_at", "status_updated_at", "timestamp", "discovered_at"}
+DATETIME_COLUMNS = {
+    "created_at", "updated_at", "submitted_at", "status_updated_at", "timestamp", "discovered_at",
+    "site_checked_at", "ai_assessed_at",
+}
 DATE_COLUMNS = {"discovery_date"}
+NUMERIC_COLUMNS = {"ai_confidence"}
 
 
 def filter_frame(
@@ -42,6 +46,8 @@ def sort_frame(frame: pd.DataFrame, column: str, order: str) -> pd.DataFrame:
         key = pd.to_datetime(values.where(values != ""), utc=True, errors="coerce", format="ISO8601")
     elif column in DATE_COLUMNS:
         key = pd.to_datetime(values.where(values != ""), errors="coerce", format="ISO8601")
+    elif column in NUMERIC_COLUMNS:
+        key = pd.to_numeric(values.where(values != ""), errors="coerce")
     elif column == "priority":
         key = values.map(PRIORITY_RANK)
     else:

@@ -221,3 +221,140 @@ def _resolve_candidate(storage: Storage, candidate_id: str, normalized: str) -> 
         return candidate_id
     matches = find_matches(storage.candidates.view().models, normalized)
     return matches[0].id if matches else ""
+
+
+# ---------------------------------------------------------------- bulk tools
+
+def bulk_create_submissions(
+    storage: Storage,
+    urls: list[str],
+    submitted_by: str,
+    actor: str,
+    submitted_at: datetime | None = None,
+    allow_duplicate: bool = False,
+) -> tuple[list[Submission], list[dict[str, Any]]]:
+    """Record many submissions made on the official form in one step.
+
+    Every URL gets the same ``submitted_at`` (default: now). URLs the team
+    already submitted are skipped unless ``allow_duplicate``; repeated lines and
+    invalid URLs are skipped with a reason. Candidates are auto-linked by
+    normalized URL and their submission status is re-derived.
+    """
+    stamp = submitted_at or now()
+    skipped: list[dict[str, Any]] = []
+    payloads: list[dict[str, Any]] = []
+    candidates = storage.candidates.view().models
+    first_candidate: dict[str, str] = {}
+    for candidate in sorted(candidates, key=lambda c: (c.created_at, c.id)):
+        first_candidate.setdefault(candidate.normalized_url, candidate.id)
+    with storage.submissions.locked():
+        already: dict[str, Submission] = {}
+        for submission in sorted(storage.submissions.view().models, key=submission_order):
+            already.setdefault(submission.normalized_url, submission)  # type: ignore[arg-type]
+        batch: set[str] = set()
+        for url in urls:
+            url = url.strip()
+            if not url:
+                continue
+            try:
+                normalized = normalize_url(url).normalized
+            except ValueError as exc:
+                skipped.append({"url": url, "normalized_url": None, "code": "invalid_url", "reason": str(exc), "existing_id": None})
+                continue
+            if normalized in batch:
+                skipped.append({"url": url, "normalized_url": normalized, "code": "repeated", "reason": "Repeated in this list", "existing_id": None})
+                continue
+            if normalized in already and not allow_duplicate:
+                first = already[normalized]
+                skipped.append(
+                    {
+                        "url": url,
+                        "normalized_url": normalized,
+                        "code": "already_submitted",
+                        "reason": f"Already submitted by the team ({first.official_status.value})",
+                        "existing_id": first.id,
+                    }
+                )
+                continue
+            batch.add(normalized)
+            payloads.append(
+                {
+                    "candidate_id": first_candidate.get(normalized, ""),
+                    "submitted_url": url,
+                    "submitted_by": submitted_by,
+                    "submitted_at": stamp,
+                }
+            )
+        created: list[Submission] = storage.submissions.bulk_create(payloads, reason="bulk-submit") if payloads else []  # type: ignore[assignment]
+    sync_candidates(storage, {s.candidate_id for s in created})
+    if created:
+        log_activity(
+            storage, actor, "submission.bulk_created", "submission", created[0].id,
+            f"{len(created)} submissions by {submitted_by} at {stamp.isoformat()}: "
+            + ", ".join(s.normalized_url for s in created)[:9000],
+        )
+    return created, skipped
+
+
+def bulk_set_status(
+    storage: Storage,
+    urls: list[str],
+    official_status: OfficialStatus,
+    actor: str,
+    rejection_reason: str = "",
+) -> tuple[list[Submission], list[dict[str, Any]]]:
+    """Apply one official decision to the team's latest submission of each URL."""
+    skipped: list[dict[str, Any]] = []
+    latest: dict[str, Submission] = {}
+    for submission in sorted(storage.submissions.view().models, key=submission_order):
+        latest[submission.normalized_url] = submission  # type: ignore[assignment]
+    stamp = now()
+    changes: dict[str, dict[str, Any]] = {}
+    for url in urls:
+        url = url.strip()
+        if not url:
+            continue
+        try:
+            normalized = normalize_url(url).normalized
+        except ValueError as exc:
+            skipped.append({"url": url, "normalized_url": None, "code": "invalid_url", "reason": str(exc), "existing_id": None})
+            continue
+        target = latest.get(normalized)
+        if target is None:
+            skipped.append({"url": url, "normalized_url": normalized, "code": "not_submitted", "reason": "No recorded submission for this URL", "existing_id": None})
+            continue
+        if target.id in changes:
+            continue
+        change: dict[str, Any] = {"official_status": official_status, "status_updated_at": stamp}
+        if official_status is OfficialStatus.REJECTED:
+            change["rejection_reason"] = rejection_reason
+        changes[target.id] = change
+    updated: list[Submission] = storage.submissions.update_rows(changes, reason="bulk-status") if changes else []  # type: ignore[assignment]
+    sync_candidates(storage, {s.candidate_id for s in updated})
+    if updated:
+        log_activity(
+            storage, actor, "submission.bulk_status", "submission", updated[0].id,
+            f"{len(updated)} submissions -> {official_status.value}"
+            + (f" ({rejection_reason})" if rejection_reason else "")
+            + ": " + ", ".join(s.id for s in updated),
+        )
+    return updated, skipped
+
+
+def sync_candidates(storage: Storage, candidate_ids: Iterable[str]) -> None:
+    """Re-derive the submission fields of several candidates in one write."""
+    ids = {i for i in candidate_ids if i}
+    if not ids:
+        return
+    linked: dict[str, list[Submission]] = {i: [] for i in ids}
+    for submission in storage.submissions.view().models:
+        if submission.candidate_id in linked:
+            linked[submission.candidate_id].append(submission)  # type: ignore[arg-type]
+    by_id = {c.id: c for c in storage.candidates.view().models if c.id in ids}
+    changes: dict[str, dict[str, Any]] = {}
+    for candidate_id, candidate in by_id.items():
+        desired = derive_candidate_submission(linked[candidate_id])
+        if any(getattr(candidate, key) != value for key, value in desired.items()):
+            changes[candidate_id] = desired
+    if changes:
+        storage.candidates.update_rows(changes, reason="")

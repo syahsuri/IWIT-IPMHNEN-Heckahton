@@ -26,9 +26,20 @@ class URLCheckOut(BaseModel):
     error_message: str | None = None
 
 
+class RelatedMatch(BaseModel):
+    """A different URL on the same host (path variant) or registrable domain (subdomain variant)."""
+
+    relation: Literal["path_variant", "subdomain_variant"]
+    kind: Literal["candidate", "submission"]
+    id: str
+    normalized_url: str
+    status: str
+
+
 class UrlDuplicateCheck(URLCheckOut):
     is_internal_duplicate: bool = False
     candidate_matches: list[CandidateSummary] = []
     submission_matches: list[SubmissionSummary] = []
+    related_matches: list[RelatedMatch] = []
     scope: Literal["internal"] = "internal"
     note: str

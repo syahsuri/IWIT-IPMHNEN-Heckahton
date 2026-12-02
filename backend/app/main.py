@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api_errors import register_error_handlers
 from app.config import APP_NAME, APP_VERSION, get_settings
 from app.dependencies import get_storage
-from app.routers import candidates, dashboard, evidence, reports, research, submissions, system, team, urls
+from app.routers import auto_discovery, candidates, dashboard, discovery, evidence, intel, reports, research, submissions, system, team, urls
 
 
 @asynccontextmanager
@@ -43,7 +43,7 @@ app.add_middleware(
 
 register_error_handlers(app)
 
-for module in (dashboard, candidates, evidence, submissions, team, research, urls, reports, system):
+for module in (dashboard, candidates, intel, discovery, auto_discovery, evidence, submissions, team, research, urls, reports, system):
     app.include_router(module.router)
 
 

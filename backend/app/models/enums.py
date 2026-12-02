@@ -52,3 +52,23 @@ class SourceType(StrEnum):
     NEWS = "News Publication"
     SECURITY_RESEARCH = "Security Research Directory"
     OTHER = "Other"
+
+
+class SiteStatus(StrEnum):
+    """Result of the latest passive site check (one request, never a scan)."""
+
+    LIVE = "Live"
+    REDIRECTED = "Redirected"
+    PROTECTED = "Protected"
+    BLOCKED = "Blocked"
+    PARKED = "Parked"
+    DOWN = "Down"
+    ERROR = "Error"
+
+
+class AIVerdict(StrEnum):
+    """The AI assistant's advisory opinion. Never an internal or official decision."""
+
+    LIKELY_ILLEGAL = "Likely illegal"
+    UNCERTAIN = "Uncertain"
+    LIKELY_LEGAL = "Likely legal"

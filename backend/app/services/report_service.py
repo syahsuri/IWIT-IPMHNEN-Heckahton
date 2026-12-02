@@ -41,11 +41,20 @@ CANDIDATE_COLUMNS: list[tuple[str, str]] = [
     ("submission_timestamp", "Submission timestamp"),
     ("official_rejection_reason", "Official rejection reason"),
     ("reviewer_notes", "Reviewer notes"),
+    ("site_status", "Site status"),
+    ("site_checked_at", "Site checked at"),
+    ("site_title", "Site title"),
+    ("site_final_url", "Site final URL"),
+    ("ai_category", "AI category"),
+    ("ai_verdict", "AI verdict"),
+    ("ai_confidence", "AI confidence"),
+    ("ai_summary", "AI summary"),
+    ("ai_assessed_at", "AI assessed at"),
     ("created_at", "Created at"),
     ("updated_at", "Updated at"),
 ]
-_DATETIME_FIELDS = {"submission_timestamp", "created_at", "updated_at"}
-_WRAP_FIELDS = {"evidence_notes", "reviewer_notes", "official_rejection_reason"}
+_DATETIME_FIELDS = {"submission_timestamp", "created_at", "updated_at", "site_checked_at", "ai_assessed_at"}
+_WRAP_FIELDS = {"evidence_notes", "reviewer_notes", "official_rejection_reason", "ai_summary"}
 
 
 @dataclass(frozen=True, slots=True)

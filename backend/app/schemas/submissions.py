@@ -63,3 +63,33 @@ class SubmissionSummary(BaseModel):
     @classmethod
     def of(cls, submission: Submission) -> SubmissionSummary:
         return cls(**{name: getattr(submission, name) for name in cls.model_fields})
+
+
+class SubmissionBulkCreate(InputModel):
+    """Several URLs a member just submitted on the official form."""
+
+    urls: list[str] = Field(min_length=1, max_length=500)
+    submitted_by: str = Field(min_length=1, max_length=100)
+    submitted_at: Timestamp | None = Field(default=None, description="Shared submission time. Defaults to now.")
+    allow_duplicate: bool = False
+
+
+class SubmissionBulkStatus(InputModel):
+    """One official decision for several URLs (applied to the latest submission of each)."""
+
+    urls: list[str] = Field(min_length=1, max_length=500)
+    official_status: OfficialStatus
+    rejection_reason: str = Field(default="", max_length=2000)
+
+
+class BulkSkipped(BaseModel):
+    url: str
+    normalized_url: str | None = None
+    code: str
+    reason: str
+    existing_id: str | None = None
+
+
+class SubmissionBulkResult(BaseModel):
+    items: list[Submission]
+    skipped: list[BulkSkipped]

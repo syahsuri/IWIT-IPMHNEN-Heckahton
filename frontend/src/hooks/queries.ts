@@ -15,6 +15,11 @@ export const queryKeys = {
   sources: (params: string) => ["sources", params] as const,
   activity: (params: string) => ["activity", params] as const,
   urlCheck: (url: string) => ["url-check", url] as const,
+  aiStatus: ["ai", "status"] as const,
+  intel: (id: string) => ["candidate", id, "intel"] as const,
+  autoJobs: ["auto", "jobs"] as const,
+  autoSeeds: ["auto", "seeds"] as const,
+  autoSources: ["auto", "sources"] as const,
 };
 
 export function useHealth() {
@@ -108,4 +113,30 @@ export function invalidateResearchData(client: QueryClient) {
 export function useInvalidateResearchData() {
   const client = useQueryClient();
   return useCallback(() => invalidateResearchData(client), [client]);
+}
+
+export function useAIStatus() {
+  return useQuery({ queryKey: queryKeys.aiStatus, queryFn: api.intel.aiStatus, staleTime: 60_000 });
+}
+
+/** Latest site snapshot and AI assessment of a candidate. */
+export function useIntel(id: string) {
+  return useQuery({ queryKey: queryKeys.intel(id), queryFn: () => api.intel.get(id) });
+}
+
+/** Auto-discovery jobs; polls every 2 s while one is running. */
+export function useAutoJobs() {
+  return useQuery({
+    queryKey: queryKeys.autoJobs,
+    queryFn: api.auto.jobs,
+    refetchInterval: (query) => (query.state.data?.some((j) => j.status === "running" || j.status === "stopping") ? 2_000 : false),
+  });
+}
+
+export function useAutoSeeds() {
+  return useQuery({ queryKey: queryKeys.autoSeeds, queryFn: () => api.auto.seeds(30) });
+}
+
+export function useSourceStats() {
+  return useQuery({ queryKey: queryKeys.autoSources, queryFn: api.auto.sources });
 }
