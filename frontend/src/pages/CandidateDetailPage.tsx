@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { ArrowLeft, Check, Copy, Pencil, ShieldAlert, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Briefcase, Check, Copy, Pencil, ShieldAlert, Trash2, TriangleAlert } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -23,7 +23,7 @@ import { INTERNAL_STATUSES } from "@/lib/candidates";
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { api, ApiError } from "@/services/api";
-import type { Candidate, CandidateDetail, InternalStatus } from "@/types/api";
+import type { Candidate, CandidateDetail, Case, InternalStatus } from "@/types/api";
 
 export default function CandidateDetailPage() {
   const { candidateId = "" } = useParams();
@@ -62,6 +62,11 @@ function CandidateView({ candidate }: { candidate: CandidateDetail }) {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  const startCase = useMutation<Case, ApiError, void>({
+    mutationFn: () => api.cases.fromCandidate(candidate.id),
+    onSuccess: (created) => navigate(`/cases/${created.id}`),
+  });
+
   const remove = useMutation<void, ApiError, void>({
     mutationFn: () => api.candidates.remove(candidate.id),
     onSuccess: () => {
@@ -91,7 +96,10 @@ function CandidateView({ candidate }: { candidate: CandidateDetail }) {
             )}
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button size="sm" onClick={() => startCase.mutate()} disabled={startCase.isPending}>
+            <Briefcase aria-hidden /> Create case
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
             <Pencil aria-hidden /> Edit
           </Button>
@@ -107,6 +115,12 @@ function CandidateView({ candidate }: { candidate: CandidateDetail }) {
           </Button>
         </div>
       </div>
+
+      {startCase.error && (
+        <p role="alert" className="mb-4 text-sm text-destructive">
+          {errorMessage(startCase.error)}
+        </p>
+      )}
 
       {candidate.duplicate_records.length > 0 && (
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-text">

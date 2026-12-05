@@ -84,6 +84,28 @@ PARKED_MARKERS = (
     "domain parking",
     "domain ini dijual",
     "is available for purchase",
+    "parked domain",
+    "this web page is parked",
+    "domain is managed by",
+    "domain has expired",
+    "domain expired",
+    "domain name has expired",
+    "this domain is expired",
+    "expired domain",
+    "renew this domain",
+    "renewal of this domain",
+    "domain telah kedaluwarsa",
+    "domain sudah kadaluarsa",
+    "masa aktif domain",
+    "срок регистрации домена",
+    "срок действия домена",
+    "домен припаркован",
+    "future home of something quite cool",
+    "bodis.com",
+    "above.com",
+    "parklogic",
+    "domain registered at",
+    "registered with namecheap",
 )
 CHALLENGE_MARKERS = (
     "just a moment...",
@@ -120,10 +142,20 @@ CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
     ),
     "Pornografi": ("bokep", "porn", "xxx", "jav", "ngentot", "colmek", "video dewasa", "sex"),
 }
+# A category counts only with at least this many distinct indicators: one "login" is not phishing.
+MIN_DISTINCT_HITS = 2
+
 _KEYWORD_RES = {
     category: [(word, re.compile(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])")) for word in words]
     for category, words in CATEGORY_KEYWORDS.items()
 }
+
+# Host names and URLs inside the page text ("Welcome to slot-gacor.example") must not count as
+# content signals: crt.sh keywords and hostname echoes would otherwise confirm themselves.
+_HOSTNAME_RE = re.compile(
+    r"(?<![a-z0-9-])(?:https?://)?(?:[a-z0-9-]{1,63}\.){1,10}[a-z]{2,24}(?![a-z0-9-])(?:/[^\s]{0,300})?",
+    re.IGNORECASE,
+)
 
 _JS_REDIRECT_RE = re.compile(
     r"""(?:window\.|document\.|top\.|self\.)?location(?:\.href)?\s*=\s*["']([^"']{4,500})["']""",
@@ -150,9 +182,11 @@ class SiteSnapshot:
     js_redirect: str = ""
     outbound_domains: list[str] = field(default_factory=list)
     keyword_hits: dict[str, list[str]] = field(default_factory=dict)
+    body_hits: dict[str, list[str]] = field(default_factory=dict)  # page body only, host names removed, all words
     likely_category: str = ""
     content_type: str = ""
     bytes_read: int = 0
+    raw_sha256: str = ""  # archived raw body (data/raw/<sha256>.*); quotes must come from it
     note: str = ""
     error: str = ""
 
@@ -187,6 +221,8 @@ class SiteSnapshot:
             lines.append("Redirect chain: " + " -> ".join(self.redirect_chain))
         if self.js_redirect:
             lines.append(f"Script redirect target (not followed): {self.js_redirect}")
+        if self.raw_sha256:
+            lines.append(f"Raw response:   sha256 {self.raw_sha256} ({self.bytes_read} bytes, archived in data/raw/)")
         if self.keyword_hits:
             lines.append("Keyword hits:")
             lines.extend(f"  {cat}: {', '.join(words)}" for cat, words in self.keyword_hits.items())
@@ -272,14 +308,28 @@ class _PageParser(HTMLParser):
         return "\n".join(self._scripts)
 
 
-def keyword_hits(text: str) -> dict[str, list[str]]:
+def keyword_hits(text: str, min_distinct: int = MIN_DISTINCT_HITS) -> dict[str, list[str]]:
+    """Distinct indicator words per category; categories with fewer than ``min_distinct`` are dropped."""
     lowered = text.lower()
     hits: dict[str, list[str]] = {}
     for category, patterns in _KEYWORD_RES.items():
         found = [word for word, pattern in patterns if pattern.search(lowered)]
-        if found:
+        if found and len(found) >= min_distinct:
             hits[category] = found
     return hits
+
+
+def strip_hostnames(text: str) -> str:
+    return _HOSTNAME_RE.sub(" ", text)
+
+
+def signal_words(snapshot: SiteSnapshot, category: str = "Judi Online") -> list[str]:
+    """Indicator words of ``category`` found in the page body (not the title, not host names).
+
+    Unknown or empty categories fall back to gambling, the competition's main target.
+    """
+    key = category if category in CATEGORY_KEYWORDS else "Judi Online"
+    return list(snapshot.body_hits.get(key, []))
 
 
 def likely_category(hits: dict[str, list[str]]) -> str:
@@ -375,18 +425,38 @@ def check_site(normalized_url: str, settings: Settings, client: httpx.Client | N
         for scheme in ("https", "http"):
             start = f"{scheme}://{target}"
             try:
-                return _fetch(start, target, client)
+                snapshot, body, headers = _fetch(start, target, client)
             except UnsafeTargetError as exc:
                 return SiteSnapshot(start, SiteStatus.DOWN, now(), error=str(exc), note="not resolved / not public")
             except (httpx.TransportError, httpx.InvalidURL) as exc:
                 errors.append(f"{scheme}: {type(exc).__name__}: {exc}".strip())
+                continue
+            _archive(settings, snapshot, body, headers)
+            return snapshot
         return SiteSnapshot(f"https://{target}", SiteStatus.DOWN, now(), error="; ".join(errors)[:1000], note="no response")
     finally:
         if own_client:
             client.close()
 
 
-def _fetch(start: str, target: str, client: httpx.Client) -> SiteSnapshot:
+def _archive(settings: Settings, snapshot: SiteSnapshot, body: bytes, headers: dict[str, str]) -> None:
+    """Keep the exact bytes received (T1.4). A failing disk never fails the check itself."""
+    from app.services import raw_archive  # local import: raw_archive imports settings helpers only
+
+    if not body:
+        return
+    try:
+        ref = raw_archive.store(
+            settings, url=snapshot.requested_url, final_url=snapshot.final_url, http_status=snapshot.http_status,
+            headers=headers, body=body, fetched_at=snapshot.checked_at,
+        )
+    except Exception:  # noqa: BLE001 - archive is best effort
+        return
+    snapshot.raw_sha256 = ref.sha256
+
+
+def _fetch(start: str, target: str, client: httpx.Client) -> tuple[SiteSnapshot, bytes, dict[str, str]]:
+    """Final snapshot plus the raw body and headers of the last response."""
     url = start
     chain: list[str] = []
     meta_followed = False
@@ -399,7 +469,7 @@ def _fetch(start: str, target: str, client: httpx.Client) -> SiteSnapshot:
             location = response.headers.get("location")
             if response.is_redirect and location:
                 if len(chain) > MAX_REDIRECTS:
-                    return _snapshot(start, target, chain, response, b"", note="too many redirects")[0]
+                    return _snapshot(start, target, chain, response, b"", note="too many redirects")[0], b"", dict(response.headers)
                 url = urljoin(url, location.strip())
                 continue
             body = _read_limited(response)
@@ -413,7 +483,7 @@ def _fetch(start: str, target: str, client: httpx.Client) -> SiteSnapshot:
             url = urljoin(url, refresh)
             if urlsplit(url).scheme in ("http", "https") and url not in chain:
                 continue
-        return snapshot
+        return snapshot, body, dict(response.headers)
 
 
 def _snapshot(
@@ -454,6 +524,8 @@ def _snapshot(
 
     haystack = " ".join([snap.title, snap.description, text[:50000]]).lower()
     snap.keyword_hits = keyword_hits(haystack)
+    # Every word (also single ones): the quality gate applies its own threshold and shows what it saw.
+    snap.body_hits = keyword_hits(strip_hostnames(" ".join([snap.description, text[:50000]])), min_distinct=1)
     snap.likely_category = likely_category(snap.keyword_hits)
 
     final_host = (urlsplit(final_url).hostname or "").lower().removeprefix("www.")

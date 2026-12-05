@@ -22,6 +22,7 @@ class URLCheckOut(BaseModel):
     valid: bool
     normalized: str | None = None
     domain: str | None = None
+    seed_domain: str | None = None  # eTLD+1 used as the submission's seed (handbook 2.1)
     error_code: str | None = None
     error_message: str | None = None
 

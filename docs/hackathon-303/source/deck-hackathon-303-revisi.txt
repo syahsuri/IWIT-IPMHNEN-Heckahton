@@ -1,0 +1,181 @@
+﻿--- slide1.xml ---
+303
+IMPHNEN   ·   NETRA RUNTIME   ·   AMD
+TECHNICAL MEETING
+Berantas Web Ilegal
+di Indo
+Hackathon 303    ·    Sabtu malam, 5 Desember 2026
+PENYELENGGARA
+SPONSOR
+1  /  6
+--- slide2.xml ---
+HACKATHON 303
+Outline rundown
+Sesi pembukaan, Sabtu malam 5 Desember 2026 — sebelum hackathon dibuka pukul 00.01 WIB.
+1
+Opening
+Pembukaan dan aturan dasar
+15 menit
+2
+Indonesia Raya
+Menyanyikan lagu kebangsaan
+5 menit
+3
+Sharing session — Raynaldi
+Narasumber AMD
+30 menit
+4
+Sharing session — Farrel
+Narasumber Netra Runtime
+30 menit
+5
+Penjelasan teknis lomba
+Rujuk handbook  ·  slide teknis
+10 menit
+6
+Tanya jawab → hackathon dimulai
+00.01 WIB, Minggu 6 Desember
+Q&amp;A
+Yang perlu disiapkan
+✓
+Akun dashboard imphnen aktif
+✓
+API key Netra terpasang di klien
+✓
+Handbook Bagian 5–9 sudah dibaca
+✓
+Format dossier PDF dipahami
+✓
+Tim dan peran sudah dibagi
+Hackathon dibuka 00.01 WIB dan ditutup 23.59 WIB hari yang sama.
+IMPHNEN  ·  didukung AMD dan Netra Runtime
+2  /  6
+--- slide3.xml ---
+HACKATHON 303
+Alur kerja OSINT &amp; bukti
+Dari domain mentah ke laporan yang bisa ditindak — semua dari sumber publik, dan berhenti sebelum menyentuh sistem apa pun.
+1
+Recon
+inventaris domain
+›
+2
+Enumerasi
+DNS, subdomain, IP
+›
+3
+Fingerprint
+tema, tracker, cert
+›
+4
+Baca bukti
+GET halaman &amp; aset publik
+›
+5
+Klaster
+korelasi &amp; verifikasi
+›
+6
+Laporan
+dossier + abuse report
+Hanya sumber publik
+Tanpa uji celah atau akses
+Bukti bisa direproduksi
+Tidak ada tahap destruktif di alur ini.   Fokusnya mengumpulkan bukti, bukan mengubah sistem — yang dinilai adalah bukti, bukan keberanian.
+Milestone yang dicari:  klaster domain  →  rel pembayaran  →  jejak iklan  →  laporan abuse  →  takedown terverifikasi
+IMPHNEN  ·  didukung AMD dan Netra Runtime
+3  /  6
+--- slide4.xml ---
+HACKATHON 303
+Toolkit OSINT &amp; bukti
+Kumpulkan dan verifikasi bukti dari sumber yang sudah publik. Tidak ada pengujian celah atau akses tak sah — yang dinilai bukti yang bisa direproduksi.
+SF
+subfinder
+Subdomain discovery pasif
+projectdiscovery.io
+Dari certificate transparency &amp; sumber publik
+DX
+dnsx
+Resolusi &amp; record DNS
+projectdiscovery.io
+Petakan IP, MX, NS dari DNS publik
+WH
+WHOIS / RDAP
+Data registrasi domain
+rdap.org
+Registrar, tanggal, kontak abuse
+SC
+Shodan / Censys
+Indeks internet publik
+shodan.io
+Metadata host dari database, bukan scan sendiri
+US
+urlscan.io
+Pindai &amp; arsip URL
+urlscan.io
+Screenshot, domain terkait, verdict publik
+HX
+httpx
+Status &amp; judul halaman
+projectdiscovery.io
+Konfirmasi situs aktif, baca metadata publik
+GW
+gowitness
+Screenshot massal
+github.com/sensepost
+Inventaris visual ratusan domain
+PW
+Playwright
+Bukti ber-timestamp
+playwright.dev
+Rekam halaman publik untuk dossier
+Pasif sepenuhnya — baca sumber publik, jangan uji atau sentuh sistem.    Wajib: DeepSeek Uncensored via Netra  ·  30 RPM per key  ·  tool custom boleh asal bukti bisa direproduksi.
+IMPHNEN  ·  didukung AMD dan Netra Runtime
+4  /  6
+--- slide5.xml ---
+HACKATHON 303
+Mekanisme perlombaan
+Jendela submit 24 jam, lalu penilaian berlapis. Alur lengkap, format, dan aturan: Handbook Bagian 5–7.
+00.01
+23.59
+06.00
+12.00
+18.00
+Minggu, 6 Desember 2026  ·  submit ditutup tepat 23.59 WIB, tanpa perpanjangan
+LAPISAN PENILAIAN
+Submission
+dossier PDF + claims, jeda 5 menit per tim
+Verifikasi otomatis
+pengambilan ulang, sinyal, klaster, AI agent
+Audit 50 teratas
+pemeriksaan bukti dan verifikasi efek
+Top 20 → juara
+write-up, daftar tool, dan keputusan juri
+SKOR 1–5 PER ITEM
+1
+bukti dasar
+2
+klaster
+3
+verifikasi klaim
+4
+rel pembayaran
+5
+dampak
+Cap 20 poin per klaster  ·  maksimal 4 klaster dihitung penuh
+Model di luar itu, atau tanpa jejak pemakaian, berarti diskualifikasi.
+Skor sementara tampil di papan skor; skor final dari audit. Hadiah hanya untuk tiga peringkat teratas.
+IMPHNEN  ·  didukung AMD dan Netra Runtime
+5  /  6
+--- slide6.xml ---
+PENUTUP
+Q&amp;A
+Hackathon dibuka pukul 00.01 WIB. Perlakukan setiap domain seperti kasus: bukti dulu, laporan kemudian.
+Handbook   ·   dashboard imphnen   ·   grup peserta
+Komunikasi resmi hanya lewat email ketua tim dan grup WhatsApp peserta. Kewajiban menjawab panggilan audit: 2×24 jam.
+PENYELENGGARA
+SPONSOR
+Join at
+slido.com
+#1651 517
+Tanya jawab &amp; polling langsung lewat Slido
+6  /  6

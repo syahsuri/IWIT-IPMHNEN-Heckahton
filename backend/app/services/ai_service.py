@@ -12,11 +12,15 @@ as environment variables or in ``backend/.env``.
 
 from __future__ import annotations
 
+import csv
 import json
 import re
+import threading
+import time
+from collections import deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -120,8 +124,102 @@ def status(settings: Settings) -> dict[str, Any]:
     return {"configured": settings.ai_configured, "model": settings.ai_model, "provider": host}
 
 
-def chat_json(settings: Settings, system: str, user: str, *, max_tokens: int = 900, temperature: float = 0.2) -> dict:
-    """Send one chat request and parse the JSON object in the reply."""
+class RateLimiter:
+    """Sliding-window limiter shared by every AI call in the process (Netra: 30 RPM per key)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._times: deque[float] = deque()
+
+    def acquire(self, rpm: int) -> None:
+        while True:
+            with self._lock:
+                current = monotonic()
+                while self._times and current - self._times[0] >= 60:
+                    self._times.popleft()
+                if len(self._times) < rpm:
+                    self._times.append(current)
+                    return
+                wait = 60 - (current - self._times[0])
+            sleep(max(wait, 0.05))
+
+    def reset(self) -> None:
+        with self._lock:
+            self._times.clear()
+
+
+# Module-level so tests can replace the clock and make waits instant.
+monotonic: Callable[[], float] = time.monotonic
+sleep: Callable[[float], None] = time.sleep
+limiter = RateLimiter()
+
+USAGE_FILE = "ai_usage.csv"
+USAGE_COLUMNS = ["timestamp", "task", "model", "subject", "ok", "error_code", "latency_ms", "prompt_tokens", "completion_tokens", "attempts"]
+_usage_lock = threading.Lock()
+
+
+def _log_usage(settings: Settings, **row: Any) -> None:
+    """Append one line to data/ai_usage.csv (proof of AI use for the dossier "Metode" section).
+
+    Never logs the key or the prompt text."""
+    path = settings.data_dir / USAGE_FILE
+    try:
+        with _usage_lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            new = not path.exists()
+            with path.open("a", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=USAGE_COLUMNS)
+                if new:
+                    writer.writeheader()
+                writer.writerow({k: row.get(k, "") for k in USAGE_COLUMNS})
+    except OSError:
+        pass  # logging must never break an AI call
+
+
+def usage_rows(settings: Settings) -> list[dict[str, str]]:
+    path = settings.data_dir / USAGE_FILE
+    if not path.exists():
+        return []
+    with _usage_lock, path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def usage_summary(settings: Settings, recent: int = 50) -> dict[str, Any]:
+    rows = usage_rows(settings)
+    ok = [r for r in rows if r.get("ok") == "1"]
+    by_task: dict[str, int] = {}
+    for r in ok:
+        by_task[r.get("task") or "other"] = by_task.get(r.get("task") or "other", 0) + 1
+    return {
+        "total": len(rows),
+        "ok": len(ok),
+        "errors": len(rows) - len(ok),
+        "by_task": by_task,
+        "models": sorted({r.get("model", "") for r in ok if r.get("model")}),
+        "first_at": rows[0]["timestamp"] if rows else None,
+        "last_at": rows[-1]["timestamp"] if rows else None,
+        "recent": rows[-recent:][::-1],
+        "ai_used": ai_used_label(settings),
+    }
+
+
+def ai_used_label(settings: Settings) -> str:
+    """The ``ai_used`` string for claims.json, e.g. ``deepseek/...:uncensored via api.netra.sh``."""
+    host = re.sub(r"^https?://", "", settings.ai_base_url).split("/", 1)[0]
+    return f"{settings.ai_model} via {host}"
+
+
+def chat_json(
+    settings: Settings,
+    system: str,
+    user: str,
+    *,
+    max_tokens: int = 900,
+    temperature: float = 0.2,
+    task: str = "other",
+    subject: str = "",
+) -> dict:
+    """Send one chat request (rate-limited, retried on 429, logged) and parse the JSON object in the reply."""
     if not settings.ai_configured:
         raise AINotConfiguredError(
             "The AI assistant is not configured. Set IWIT_AI_API_KEY (and optionally IWIT_AI_BASE_URL, "
@@ -138,24 +236,53 @@ def chat_json(settings: Settings, system: str, user: str, *, max_tokens: int = 9
         "stream": False,
     }
     headers = {"Authorization": f"Bearer {settings.ai_api_key}", "Content-Type": "application/json"}
-    try:
-        with http_client(settings) as client:
-            response = client.post(url, json=payload, headers=headers)
-    except httpx.TimeoutException as exc:
-        raise AIServiceError("The AI service did not answer in time; try again.", code="ai_timeout") from exc
-    except httpx.HTTPError as exc:
-        raise AIServiceError(f"Could not reach the AI service: {exc}") from exc
-    if response.status_code == 401 or response.status_code == 403:
-        raise AIServiceError("The AI service rejected the API key (check IWIT_AI_API_KEY).", code="ai_auth")
+    started = time.perf_counter()
+    attempts = 0
+    log = {"task": task, "model": settings.ai_model, "subject": subject[:200]}
+
+    def fail(exc: AIServiceError) -> AIServiceError:
+        _log_usage(settings, timestamp=now().isoformat(), ok="0", error_code=exc.code, attempts=attempts,
+                   latency_ms=int((time.perf_counter() - started) * 1000), **log)
+        return exc
+
+    while True:
+        attempts += 1
+        limiter.acquire(settings.ai_rpm)
+        try:
+            with http_client(settings) as client:
+                response = client.post(url, json=payload, headers=headers)
+        except httpx.TimeoutException as exc:
+            raise fail(AIServiceError("The AI service did not answer in time; try again.", code="ai_timeout")) from exc
+        except httpx.HTTPError as exc:
+            raise fail(AIServiceError(f"Could not reach the AI service: {exc}")) from exc
+        if response.status_code == 429 and attempts <= settings.ai_max_retries:
+            try:
+                wait = float(response.headers.get("retry-after", ""))
+            except ValueError:
+                wait = 2.0 * attempts
+            sleep(max(0.5, min(wait, 30.0)))
+            continue
+        break
+    if response.status_code in (401, 403):
+        raise fail(AIServiceError("The AI service rejected the API key (check IWIT_AI_API_KEY).", code="ai_auth"))
     if response.status_code == 429:
-        raise AIServiceError("The AI service is rate-limiting requests; wait a moment and retry.", code="ai_rate_limited")
+        raise fail(AIServiceError("The AI service is rate-limiting requests (30 per minute); wait a moment and retry.", code="ai_rate_limited"))
     if response.status_code >= 400:
-        raise AIServiceError(f"The AI service answered HTTP {response.status_code}: {response.text[:300]}")
+        raise fail(AIServiceError(f"The AI service answered HTTP {response.status_code}: {response.text[:300]}"))
     try:
-        content = response.json()["choices"][0]["message"]["content"] or ""
+        body = response.json()
+        content = body["choices"][0]["message"]["content"] or ""
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise AIServiceError("Unexpected response format from the AI service.") from exc
-    return parse_json_reply(content)
+        raise fail(AIServiceError("Unexpected response format from the AI service.")) from exc
+    usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+    try:
+        data = parse_json_reply(content)
+    except AIServiceError as exc:
+        raise fail(exc) from exc
+    _log_usage(settings, timestamp=now().isoformat(), ok="1", attempts=attempts,
+               latency_ms=int((time.perf_counter() - started) * 1000),
+               prompt_tokens=usage.get("prompt_tokens", ""), completion_tokens=usage.get("completion_tokens", ""), **log)
+    return data
 
 
 def parse_json_reply(content: str) -> dict:
@@ -212,7 +339,7 @@ def build_assessment_prompt(
 
 
 def assess(settings: Settings, normalized_url: str, snapshot: dict | None, notes: str = "") -> AIAssessment:
-    data = chat_json(settings, ASSESS_SYSTEM_PROMPT, build_assessment_prompt(normalized_url, snapshot, notes))
+    data = chat_json(settings, ASSESS_SYSTEM_PROMPT, build_assessment_prompt(normalized_url, snapshot, notes), task="assess", subject=normalized_url)
     return _assessment_from(data, settings.ai_model, used_snapshot=bool(snapshot))
 
 
@@ -303,7 +430,7 @@ def generate_queries(settings: Settings, category: str, keywords: str = "", coun
         f"Kata kunci tambahan dari tim: {keywords.strip() or '-'}\n"
         f"Buat {count} kueri yang beragam (variasi istilah, operator, dan sudut pandang)."
     )
-    data = chat_json(settings, QUERY_SYSTEM_PROMPT, user, max_tokens=1200, temperature=0.7)
+    data = chat_json(settings, QUERY_SYSTEM_PROMPT, user, max_tokens=1200, temperature=0.7, task="queries", subject=category)
     raw = data.get("queries") or []
     queries: list[dict[str, str]] = []
     seen: set[str] = set()

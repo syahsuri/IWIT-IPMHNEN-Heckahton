@@ -21,7 +21,12 @@ import { api, type ApiError } from "@/services/api";
 import type { AutoJob, AutoJobKind, AutoJobProgress, CrtshJobInput, SnowballJobInput } from "@/types/api";
 
 export const KEYWORDS_STORAGE_KEY = "iwit.auto.keywords";
-export const DEFAULT_KEYWORDS = ["gacor", "maxwin", "slot88", "slot777", "togel", "scatter", "zeus", "mahjong"];
+export const DEFAULT_KEYWORDS = ["maxwin", "gacor", "slot-gacor", "situs-slot", "rtp-live", "togel", "link-alternatif", "gates-of-olympus"];
+/** Words that match far too many unrelated certificates on their own (kept in step with the backend). */
+export const GENERIC_KEYWORDS = new Set([
+  "play", "bonus", "member", "deposit", "agen", "anti", "gates", "pragmatic", "referral", "daftar", "situs",
+  "game", "games", "login", "link", "online", "promo", "win", "best", "free", "vip", "club", "king", "star",
+]);
 const KEYWORD_RE = /^[a-z0-9-]{4,40}$/;
 export const REVIEW_LINK = "/candidates?site_status=Live&site_status=Redirected&sort=ai_confidence&order=desc";
 
@@ -63,10 +68,11 @@ export function AutoDiscovery() {
   return (
     <div className="space-y-4">
       <p className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
-        Runs in the background on the server: every new domain is recorded as a candidate, its front page checked once (passively)
-        and, if the AI is configured, assessed. Each candidate keeps the source that found it. Limits: pauses between requests, front
-        pages only, snowball depth at most 3 and a cap on new domains per run. Review the results, then submit on the official
-        platform yourself.
+        Runs in the background on the server. Every new domain&apos;s front page is checked once (passively) and, if the AI is
+        configured, assessed <strong>before</strong> anything is recorded. Only sites that answer and show at least two gambling words in
+        the page body (host names do not count), or that the AI rates likely illegal, become candidates. Dead, parked and unrelated sites
+        are listed under &quot;Rejected&quot; in the run, because reporting them costs points. At most 2 hosts per domain per run. Review the
+        results, then submit on the official platform yourself.
       </p>
       <div className="grid gap-4 lg:grid-cols-2">
         <CrtshCard busy={running.has("crtsh")} />
@@ -117,6 +123,7 @@ function CrtshCard({ busy }: { busy: boolean }) {
   const [assess, setAssess, aiConfigured] = useAiToggle();
   const start = useStart<CrtshJobInput>(api.auto.startCrtsh);
   const { keywords, invalid } = parseKeywords(text);
+  const generic = keywords.filter((k) => GENERIC_KEYWORDS.has(k));
   const max = Number(maxPer);
   const valid = keywords.length > 0 && keywords.length <= 30 && invalid.length === 0 && max >= 1 && max <= 500;
 
@@ -144,6 +151,12 @@ function CrtshCard({ busy }: { busy: boolean }) {
       >
         <Textarea id={`${id}-kw`} rows={5} value={text} onChange={(e) => setText(e.target.value)} className="font-mono text-xs" />
       </FormField>
+      {generic.length > 0 && (
+        <p className="mt-1 text-xs text-[#9a6700] dark:text-[#f2a600]">
+          Generic word{generic.length > 1 ? "s" : ""}: {generic.join(", ")}. Expect many unrelated domains; prefer specific terms such as
+          slot-{generic[0]} or a hyphenated game name (gates-of-olympus).
+        </p>
+      )}
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <FormField id={`${id}-days`} label="Issued within">
           <OptionSelect
@@ -262,7 +275,7 @@ function SnowballCard({ busy }: { busy: boolean }) {
             ]}
           />
         </FormField>
-        <FormField id={`${id}-max`} label="Max new domains" hint="The run stops when reached">
+        <FormField id={`${id}-max`} label="Max domains checked" hint="The run stops when reached">
           <Input id={`${id}-max`} type="number" min={1} max={500} value={maxDomains} onChange={(e) => setMaxDomains(e.target.value)} />
         </FormField>
       </div>
@@ -293,6 +306,7 @@ const PROGRESS_LABELS: [keyof AutoJobProgress, string][] = [
   ["reachable", "reachable"],
   ["assessed", "AI-assessed"],
   ["likely_illegal", "likely illegal"],
+  ["rejected", "rejected"],
   ["errors", "errors"],
 ];
 
@@ -360,14 +374,34 @@ function JobsPanel({ jobs }: { jobs: AutoJob[] }) {
                     key={key}
                     className={cn(
                       "rounded-md border px-2 py-0.5 text-xs",
-                      key === "likely_illegal" && job.progress[key] > 0 && "border-primary font-medium",
-                      key === "errors" && job.progress[key] > 0 && "border-destructive text-destructive",
+                      key === "likely_illegal" && (job.progress[key] ?? 0) > 0 && "border-primary font-medium",
+                      key === "errors" && (job.progress[key] ?? 0) > 0 && "border-destructive text-destructive",
                     )}
                   >
-                    <span className="tabular">{job.progress[key]}</span> {label}
+                    <span className="tabular">{job.progress[key] ?? 0}</span> {label}
                   </li>
                 ))}
               </ul>
+              {(job.warnings ?? []).map((warning) => (
+                <p key={warning} className="text-xs text-[#9a6700] dark:text-[#f2a600]">
+                  Warning: {warning}
+                </p>
+              ))}
+              {(job.rejected ?? []).length > 0 && (
+                <details className="text-xs">
+                  <summary className="cursor-pointer text-muted-foreground">
+                    Rejected by the quality gate ({job.rejected!.length}): not recorded
+                  </summary>
+                  <ul aria-label={`Rejected hosts of ${KIND_LABEL[job.kind]}`} className="mt-1 max-h-56 divide-y overflow-auto rounded-md border">
+                    {job.rejected!.map((row) => (
+                      <li key={`${row.host}-${row.source}`} className="flex flex-wrap gap-x-3 px-2 py-1">
+                        <span className="font-mono">{row.host}</span>
+                        <span className="text-muted-foreground">{row.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               {job.log.length > 0 && (
                 <details className="text-xs">
                   <summary className="cursor-pointer text-muted-foreground">Log ({job.log.length} lines)</summary>

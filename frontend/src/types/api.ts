@@ -138,6 +138,8 @@ export interface UrlCheck {
   valid: boolean;
   normalized: string | null;
   domain: string | null;
+  /** eTLD+1 used as a submission's seed domain (subdomains count as one). */
+  seed_domain?: string | null;
   error_code: string | null;
   error_message: string | null;
 }
@@ -359,14 +361,14 @@ export interface ActivityLog {
   details: string;
 }
 
-export type ImportRowStatus = "new" | "duplicate_existing" | "duplicate_in_file" | "invalid";
+export type ImportRowStatus = "new" | "update" | "duplicate_existing" | "duplicate_in_file" | "invalid";
 
 export interface ImportPreview {
   token: string;
   file_name: string;
   sheet: string | null;
   total_rows: number;
-  counts: Record<ImportRowStatus, number>;
+  counts: Record<Exclude<ImportRowStatus, "update">, number> & { update?: number };
   columns: { column: string; field: string | null; note: string }[];
   rows: {
     row: number;
@@ -378,6 +380,7 @@ export interface ImportPreview {
     warnings: string[];
     existing_id: string | null;
     first_row: number | null;
+    changes?: { field: string; old: string; new: string }[];
   }[];
 }
 
@@ -387,6 +390,9 @@ export interface ImportResult {
   skipped_invalid: number;
   created_ids: string[];
   file_name: string;
+  updated?: number;
+  unchanged?: number;
+  updated_ids?: string[];
 }
 
 export interface ReportInfo {
@@ -462,6 +468,8 @@ export interface SiteSnapshot {
   bytes_read: number;
   note: string;
   error: string;
+  /** sha256 of the archived raw response (quote test source). */
+  raw_sha256?: string;
 }
 
 export interface AIAssessment {
@@ -595,6 +603,14 @@ export interface AutoJobProgress {
   assessed: number;
   likely_illegal: number;
   errors: number;
+  /** Checked but not recorded by the quality gate, or filtered before the check. */
+  rejected?: number;
+}
+
+export interface AutoRejectedHost {
+  host: string;
+  reason: string;
+  source: string;
 }
 
 export interface AutoJob {
@@ -609,6 +625,8 @@ export interface AutoJob {
   progress: AutoJobProgress;
   log: string[];
   created_ids: string[];
+  rejected?: AutoRejectedHost[];
+  warnings?: string[];
 }
 
 export interface CrtshJobInput {
@@ -646,4 +664,456 @@ export interface SourceStat {
   likely_illegal: number;
   submitted: number;
   valid: number;
+}
+
+// ---------------------------------------------------------------------------
+// Cases ("Kasus"): one seed domain per official submission (handbook 2.1)
+// ---------------------------------------------------------------------------
+
+export type CaseStatus = "draft" | "ready" | "submitted" | "updated";
+export type CategoryClaim = "judol" | "penipuan" | "ilegal_lain" | "tidak_yakin";
+export type MemberRole = "seed" | "mirror" | "member";
+
+export interface CaseMember {
+  domain: string;
+  candidate_id?: string | null;
+  role: MemberRole;
+  verified: boolean;
+  note: string;
+}
+
+export interface CaseClaim {
+  item_code: string;
+  evidence_ref: string;
+  quote: string;
+  raw_sha256: string;
+  ref_id: string;
+  evidence_page?: number | null;
+  note: string;
+}
+
+export interface CaseScreenshot {
+  sha256: string;
+  file: string;
+  filename: string;
+  content_type: string;
+  size: number;
+  domain: string;
+  url_shown: string;
+  taken_at: string | null;
+  uploaded_at: string;
+  uploaded_by: string;
+  caption: string;
+}
+
+export interface Readiness {
+  ready: boolean;
+  missing: string[];
+  warnings: string[];
+}
+
+export interface Case {
+  id: string;
+  seed_domain: string;
+  category_claim: CategoryClaim;
+  found_at: string | null;
+  summary: string;
+  members: CaseMember[];
+  claims: CaseClaim[];
+  screenshots: CaseScreenshot[];
+  status: CaseStatus;
+  notes: string;
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+  updated_by: string;
+  version: number;
+  readiness: Readiness;
+}
+
+export interface CaseListItem {
+  id: string;
+  seed_domain: string;
+  category_claim: CategoryClaim;
+  status: CaseStatus;
+  members: number;
+  claims: string[];
+  screenshots: number;
+  found_at: string | null;
+  updated_at: string;
+  updated_by: string;
+  readiness: Readiness;
+}
+
+export interface CaseCreateInput {
+  seed: string;
+  category_claim?: CategoryClaim | null;
+  found_at?: string | null;
+  summary?: string;
+}
+
+export interface CaseUpdateInput {
+  version?: number;
+  category_claim?: CategoryClaim;
+  found_at?: string | null;
+  summary?: string;
+  members?: CaseMember[];
+  claims?: CaseClaim[];
+  status?: CaseStatus;
+  notes?: string;
+}
+
+export interface ItemCode {
+  code: string;
+  points: number;
+  cls: string;
+  group: string;
+  basis: string;
+  allowed: boolean;
+  milestone: boolean;
+  needs_ref_id: boolean;
+}
+
+export interface TeamProfile {
+  team: string;
+  contact: string;
+  extra_tools: string[];
+}
+
+export interface ScoreLine {
+  code: string;
+  points: number;
+  cls: string;
+  counted: number;
+  reason: string;
+}
+
+export interface ScoreEstimate {
+  lines: ScoreLine[];
+  raw_total: number;
+  before_cap: number;
+  total: number;
+  cap: number;
+  notes: string[];
+}
+
+export interface CaseScore {
+  case_id: string;
+  claimed: ScoreEstimate;
+  suggested: { codes: string[]; total: number; estimate: ScoreEstimate };
+  evidence: Record<string, string>;
+  unsupported_claims: string[];
+  evidenced_unclaimed: { code: string; why: string }[];
+  notes: string[];
+  disclaimer: string;
+}
+
+export interface TeamScoreRow {
+  case_id: string;
+  seed_domain: string;
+  status: CaseStatus;
+  cluster_points: number;
+  counted: number;
+  note: string;
+}
+
+export interface TeamScore {
+  total: number;
+  clusters: TeamScoreRow[];
+  rules: { full_value_clusters: number; later_multiplier: number; full_point_submissions: number };
+  disclaimer: string;
+}
+
+export interface SharedSignal {
+  class: string;
+  value: string;
+  domains: string[];
+  weak: boolean;
+}
+
+export interface ClusterDomainInfo {
+  candidate_id: string | null;
+  signals_collected: boolean;
+  classes: string[];
+  strong_classes: string[];
+  evidence: SharedSignal[];
+  verified: boolean;
+  connected: boolean;
+}
+
+export interface ClusterResult {
+  case_id: string;
+  seed_domain: string;
+  domains: number;
+  shared_signals: SharedSignal[];
+  per_domain: Record<string, ClusterDomainInfo>;
+  classes: string[];
+  strong_classes: string[];
+  supports: Record<string, boolean>;
+  reasons: Record<string, string>;
+  cluster_claim: string[];
+  warnings: string[];
+  suggestions: { domain: string; candidate_id: string; shared: string[] }[];
+}
+
+export interface ClaimsValidation {
+  errors: string[];
+  warnings: string[];
+}
+
+export interface DossierVersion {
+  id: string;
+  case_id: string;
+  case_version: number;
+  seed_domain: string;
+  generated_at: string;
+  generated_by: string;
+  pdf_sha256: string;
+  claims_sha256: string;
+  size: number;
+  pages: number;
+  validation: ClaimsValidation;
+  claims?: unknown;
+}
+
+export type CheckStatus = "pass" | "warn" | "fail" | "na";
+
+export interface PresubmitItem {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  detail: string;
+}
+
+export interface PresubmitResult {
+  case_id: string;
+  checked_at: string;
+  planned_submit_at: string;
+  ok: boolean;
+  errors: number;
+  warnings: number;
+  items: PresubmitItem[];
+  reminder: string;
+}
+
+export interface CaseHistoryItem {
+  version: number | null;
+  updated_at?: string | null;
+  updated_by?: string | null;
+  status?: string | null;
+  claims: number;
+}
+
+export type SubmissionKind = "new" | "update" | "resubmit";
+
+export interface SubmissionLogEntry {
+  id: string;
+  case_id: string;
+  seed_domain: string;
+  kind: SubmissionKind;
+  submitted_at: string;
+  recorded_at: string;
+  recorded_by: string;
+  platform_submission_id: string;
+  dossier_version_id: string;
+  pdf_sha256: string;
+  claims_sha256: string;
+  claims: string[];
+  baseline: Record<string, unknown>;
+  note: string;
+  warnings: string[];
+}
+
+export interface SubmissionLogStatus {
+  new_submissions: number;
+  full_point_limit: number;
+  full_point_remaining: number;
+  last_new_at: string | null;
+  next_new_allowed_at: string | null;
+  cooldown_remaining_seconds: number;
+  max_updates_per_submission: number;
+}
+
+export interface SubmissionLog {
+  entries: SubmissionLogEntry[];
+  status: SubmissionLogStatus;
+}
+
+export interface SubmissionLogInput {
+  case_id: string;
+  dossier_version_id: string;
+  kind?: SubmissionKind | null;
+  submitted_at?: string | null;
+  platform_submission_id?: string;
+  note?: string;
+  safe_browsing?: string;
+  google_site_count?: number | null;
+  play_store_status?: string;
+  override_cooldown?: boolean;
+}
+
+export interface CandidateSignals {
+  candidate_id: string;
+  seed_domain: string;
+  collected_at: string;
+  page: Record<string, unknown> | null;
+  errors: Record<string, string>;
+  item_hints: { code: string; why: string }[];
+  [lookup: string]: unknown;
+}
+
+export interface QuoteCheck {
+  ok: boolean;
+  sha256: string;
+  quote: string;
+  offset: number | null;
+  occurrences: number;
+  context: string;
+  message: string;
+}
+
+export interface RawSearchHit {
+  offset: number;
+  match: string;
+  context: string;
+}
+
+// Abuse reports (T2.1): the app drafts and records; people send.
+export type AbuseKind = "registrar" | "hosting" | "cdn" | "ads" | "store" | "komdigi" | "payment" | "other";
+export type AbuseChannel = "email" | "form" | "portal" | "in_app" | "phone" | "other";
+export type AbuseStatus = "draft" | "sent" | "acknowledged" | "actioned" | "rejected" | "no_reply";
+
+export interface AbuseTarget {
+  kind: AbuseKind;
+  provider: string;
+  channel: AbuseChannel;
+  recipient: string;
+  hint: string;
+  domains: string[];
+  why: string;
+}
+
+export interface AbuseDraft {
+  kind: AbuseKind;
+  provider: string;
+  recipient: string;
+  language: "id" | "en";
+  subject: string;
+  body: string;
+  reminder: string;
+}
+
+export interface AbuseReply {
+  id: string;
+  received_at: string;
+  summary: string;
+  official: boolean;
+  recorded_by: string;
+  recorded_at: string;
+}
+
+export interface AbuseReport {
+  id: string;
+  case_id: string;
+  seed_domain: string;
+  kind: AbuseKind;
+  provider: string;
+  channel: AbuseChannel;
+  recipient: string;
+  subject: string;
+  body: string;
+  status: AbuseStatus;
+  sent_at: string | null;
+  sent_by: string;
+  ticket_number: string;
+  ticket_recorded_at: string | null;
+  replies: AbuseReply[];
+  screenshots: AbuseScreenshot[];
+  note: string;
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+  updated_by: string;
+  warnings: string[];
+}
+
+/** Proof of a sent report, its ticket or a reply (URL bar or mail header and time visible). */
+export interface AbuseScreenshot {
+  sha256: string;
+  file: string;
+  filename: string;
+  content_type: string;
+  size: number;
+  url_shown: string;
+  taken_at: string;
+  caption: string;
+  uploaded_at: string;
+  uploaded_by: string;
+}
+
+export interface AbuseReportInput {
+  kind: AbuseKind;
+  provider: string;
+  channel?: AbuseChannel;
+  recipient?: string;
+  subject?: string;
+  body?: string;
+  sent_at?: string | null;
+  note?: string;
+}
+
+export interface AbuseReportPatch {
+  status?: AbuseStatus;
+  channel?: AbuseChannel;
+  recipient?: string;
+  subject?: string;
+  body?: string;
+  sent_at?: string | null;
+  ticket_number?: string;
+  note?: string;
+}
+
+// Effect verification (T2.2): passive re-checks against the submission baseline.
+export type EffectOutcome = "nxdomain" | "blocked" | "server_error" | "active" | "parked" | "unreachable" | "error";
+
+export interface EffectCheck {
+  id: string;
+  case_id: string;
+  seed_domain: string;
+  checked_at: string;
+  checked_by: string;
+  outcome: EffectOutcome;
+  site_status: SiteStatus;
+  http_status: number | null;
+  final_url: string;
+  note: string;
+  raw_sha256: string;
+  dns: { status: "ok" | "no_a" | "NXDOMAIN" | "error"; a: string[]; error?: string };
+  indonesian_network: boolean;
+  remark: string;
+}
+
+export interface EffectBaseline {
+  site_status: SiteStatus | null;
+  http_status: number | null;
+  checked_at: string | null;
+  block_page: boolean;
+  final_url: string | null;
+}
+
+export interface CaseEffects {
+  case_id: string;
+  seed_domain: string;
+  submitted_at: string | null;
+  baseline: EffectBaseline | null;
+  first_action_at: string | null;
+  checks: EffectCheck[];
+  effects: Partial<Record<"ACT_NXDOMAIN" | "ACT_BLOCK", string>>;
+  missing: string[];
+  reminder: string;
+}
+
+export interface RecheckInput {
+  indonesian_network: boolean;
+  remark: string;
 }

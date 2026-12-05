@@ -47,7 +47,7 @@ def ai_env(monkeypatch):
 
 def test_ai_status_never_reveals_key(ai_env, client):
     body = client.get("/api/ai/status").json()
-    assert body == {"configured": True, "model": "deepseek-chat", "provider": "api.deepseek.com"}
+    assert body == {"configured": True, "model": "deepseek/deepseek-v4.1-flash:uncensored", "provider": "api.netra.sh"}
 
 
 def test_ai_status_unconfigured(client):

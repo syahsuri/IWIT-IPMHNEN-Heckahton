@@ -94,6 +94,26 @@ describe("Auto-discovery tab", () => {
     expect(within(runs).getByRole("link", { name: /Review reachable candidates/ })).toHaveAttribute("href", REVIEW_LINK);
   });
 
+  it("lists hosts rejected by the quality gate and run warnings", async () => {
+    setup({ "GET /api/auto/jobs": [autoJobFixture({ warnings: ["'play' is a generic word"] })] });
+    const runs = await screen.findByRole("region", { name: "Auto-discovery runs" });
+    const progress = await within(runs).findByRole("list", { name: "Progress of crt.sh batch" });
+    expect(within(progress).getByText("rejected").parentElement).toHaveTextContent("5 rejected");
+    expect(within(runs).getByText("Warning: 'play' is a generic word")).toBeInTheDocument();
+    await userEvent.click(within(runs).getByText(/Rejected by the quality gate \(1\)/));
+    const rejected = within(runs).getByRole("list", { name: "Rejected hosts of crt.sh batch" });
+    expect(rejected).toHaveTextContent("gacor-dead.com");
+    expect(rejected).toHaveTextContent("Down (connection refused)");
+  });
+
+  it("warns about generic crt.sh keywords while typing", async () => {
+    setup();
+    const keywords = await screen.findByLabelText("Keywords");
+    await userEvent.clear(keywords);
+    await userEvent.type(keywords, "play, gacor");
+    expect(screen.getByText(/Generic word: play/)).toBeInTheDocument();
+  });
+
   it("reports a conflict from the server", async () => {
     setup({ "POST /api/auto/crtsh": reply(409, { detail: "A crtsh job is already running.", code: "job_running" }) });
     await userEvent.click(await screen.findByRole("button", { name: "Start crt.sh batch" }));

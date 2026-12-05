@@ -7,7 +7,7 @@ from dataclasses import asdict
 from fastapi import APIRouter, status
 
 from app.dependencies import ActorDep, StorageDep
-from app.schemas.auto_discovery import CrtshJobRequest, JobOut, SeedOut, SnowballJobRequest, SourceStatOut
+from app.schemas.auto_discovery import CrtshJobRequest, JobOut, KeywordHintsOut, SeedOut, SnowballJobRequest, SourceStatOut
 from app.services import auto_discovery_service as auto
 
 router = APIRouter(prefix="/api/auto", tags=["auto-discovery"])
@@ -26,7 +26,15 @@ def _out(job: auto.Job) -> JobOut:
         progress=asdict(job.progress),  # type: ignore[arg-type]
         log=list(job.log),
         created_ids=list(job.created_ids),
+        rejected=list(job.rejected),  # type: ignore[arg-type]
+        warnings=list(job.warnings),
     )
+
+
+@router.get("/keywords", response_model=KeywordHintsOut)
+def keyword_hints():
+    """Suggested crt.sh keywords and the generic words that bring mostly noise."""
+    return KeywordHintsOut(defaults=list(auto.DEFAULT_KEYWORDS), generic=sorted(auto.GENERIC_KEYWORDS))
 
 
 @router.get("/jobs", response_model=list[JobOut])

@@ -28,6 +28,12 @@ def ai_status(storage: StorageDep):
     return ai_service.status(storage.settings)
 
 
+@router.get("/ai/usage")
+def ai_usage(storage: StorageDep, recent: int = 50):
+    """Log of AI calls (task, model, time, ok) - proof of AI use for the dossier; never prompts or the key."""
+    return ai_service.usage_summary(storage.settings, max(0, min(recent, 500)))
+
+
 @router.get("/candidates/{candidate_id}/intel", response_model=IntelOut)
 def get_intel(candidate_id: str, storage: StorageDep):
     """Latest site snapshot and AI assessment of a candidate."""

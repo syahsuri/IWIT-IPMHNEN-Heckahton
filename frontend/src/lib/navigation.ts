@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Briefcase,
   Compass,
   FileSpreadsheet,
   Globe,
@@ -37,7 +38,10 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "Competition",
-    items: [{ to: "/submissions", label: "Submissions", icon: Send, description: "Official submissions and statuses" }],
+    items: [
+      { to: "/cases", label: "Cases", icon: Briefcase, description: "Seed + cluster + claims + dossier per submission" },
+      { to: "/submissions", label: "Submissions", icon: Send, description: "Official submissions and statuses" },
+    ],
   },
   {
     label: "Workspace",

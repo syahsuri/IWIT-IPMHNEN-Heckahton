@@ -18,13 +18,15 @@ PROJECT_DIR = BACKEND_DIR.parent
 ENV_FILE = BACKEND_DIR / ".env"
 
 APP_NAME = "IWIT - Illegal Web Intelligence Tracker"
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 
 MAX_TEAM_MEMBERS = 4
 
 DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
-DEFAULT_AI_BASE_URL = "https://api.deepseek.com"
-DEFAULT_AI_MODEL = "deepseek-chat"
+# Hackathon 303 (Handbook 4.1): DeepSeek Uncensored via Netra Runtime, 30 requests/minute per key.
+DEFAULT_AI_BASE_URL = "https://api.netra.sh/v1"
+DEFAULT_AI_MODEL = "deepseek/deepseek-v4.1-flash:uncensored"
+DEFAULT_AI_RPM = 28  # a little under the 30 RPM limit
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,8 @@ class Settings:
     ai_model: str = DEFAULT_AI_MODEL
     ai_timeout_seconds: float = 60.0
     ai_workers: int = 4
+    ai_rpm: int = DEFAULT_AI_RPM
+    ai_max_retries: int = 3
     # Passive site check (one request per site, never a scan)
     site_check_timeout_seconds: float = 15.0
     site_check_workers: int = 6
@@ -56,6 +60,16 @@ class Settings:
     def intel_dir(self) -> Path:
         """Latest site snapshot and AI assessment per candidate (regenerable, not backed up)."""
         return self.data_dir / "intel"
+
+    @property
+    def raw_dir(self) -> Path:
+        """Raw responses of site checks, by sha256 (the quote test runs against these)."""
+        return self.data_dir / "raw"
+
+    @property
+    def signals_dir(self) -> Path:
+        """Extracted passive signals per candidate (regenerable from data/raw + public lookups)."""
+        return self.data_dir / "signals"
 
     @property
     def tz(self) -> ZoneInfo:
@@ -109,6 +123,8 @@ def get_settings() -> Settings:
         ai_model=_env("IWIT_AI_MODEL", DEFAULT_AI_MODEL, file_values),
         ai_timeout_seconds=float(_env("IWIT_AI_TIMEOUT", "60", file_values)),
         ai_workers=max(1, int(_env("IWIT_AI_WORKERS", "4", file_values))),
+        ai_rpm=max(1, int(_env("IWIT_AI_RPM", str(DEFAULT_AI_RPM), file_values))),
+        ai_max_retries=max(0, int(_env("IWIT_AI_MAX_RETRIES", "3", file_values))),
         site_check_timeout_seconds=float(_env("IWIT_SITE_CHECK_TIMEOUT", "15", file_values)),
         site_check_workers=max(1, int(_env("IWIT_SITE_CHECK_WORKERS", "6", file_values))),
     )

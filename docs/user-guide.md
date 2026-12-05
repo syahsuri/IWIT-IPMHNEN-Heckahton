@@ -92,23 +92,42 @@ the organizers may reject a mere variant, so they are not pre-selected.
 
 ### Auto-discovery
 
-Two independent sources feed one pipeline: *new domain → recorded as a candidate (with its
-source) → front page checked once → AI assessment (if configured)*. Each source has its own card
-and **Start** button; both can run at the same time, one run per source.
+Two independent sources feed one pipeline: *new domain → front page checked once → AI assessment
+(if configured) → quality gate → recorded as a candidate (with its source)*. Each source has its own
+card and **Start** button; both can run at the same time, one run per source.
+
+**Quality gate.** Reporting a dead, parked or non-gambling site costs −2 points, and three such
+corrections disqualify the team (handbook §9). So a domain is recorded **only** when:
+
+- the site answers: *Live*, *Redirected* or *Protected* (bot challenge); and
+- its page body shows **at least two different gambling words**, or the AI rates it *likely
+  illegal*. Host names in the text and the page title do not count, so a crt.sh keyword cannot
+  confirm itself. An AI verdict of *likely legal* (for example a news article) vetoes the words.
+
+Expired and registrar parking pages ("domain has expired", "domain is managed by …", "Срок
+регистрации домена … истёк") are *Parked*. A run also skips hosting-panel names (`cpanel.`,
+`webmail.`, `mail.` …), `m.`/`admin.`/`backup.` variants of a domain that is already present, and
+more than **2 hosts per domain** (counting what the team already has): extra subdomains earn no
+extra credit. Every rejected host is listed in the run under *Rejected by the quality gate* with
+its reason. Open one by hand if you think the gate is wrong.
 
 - **crt.sh batch** — a list of keywords (one per line, saved in the browser) is looked up one by
   one in the certificate logs, with a 5-second pause between keywords. Source label:
   `Auto crt.sh: <keyword>`. crt.sh sometimes answers an empty list when busy; each empty keyword
-  is asked once more. Use *Issued within* 30–90 days: 7 days is often empty.
+  is asked once more. Use *Issued within* 30–90 days: 7 days is often empty. Prefer specific
+  keywords (`maxwin`, `slot-gacor`, `rtp-live`, `link-alternatif`, hyphenated game names such as
+  `gates-of-olympus`). Generic words (`play`, `bonus`, `member`, `agen`, `daftar`, `situs` …) bring
+  mostly unrelated domains; the card and the run warn about them.
 - **Snowball** — starts from **seeds**: live candidates the team marked *Approved / Ready to
   Submit*, ones the organizers accepted, or ones the AI rated *likely illegal*. It follows where
-  each seed redirects and the domains its front page links to (big platforms skipped), records the
-  new ones, checks them, and repeats from the new ones that look illegal — up to **depth** 1–3 and
-  at most **Max new domains** per run. Source label: `Auto snowball: from <site> (depth N)`. Untick
+  each seed redirects and the domains its front page links to (big platforms, chat widgets such as
+  lc.chat/tawk.to, freelance sites and link shorteners skipped), checks them, records the ones that
+  pass the quality gate, and repeats from the new ones that look illegal — up to **depth** 1–3 and
+  at most **Max domains checked** per run. Source label: `Auto snowball: from <site> (depth N)`. Untick
   seeds you do not want to start from.
 
 The **Runs** panel shows each run's progress (found, new, skipped, checked, reachable,
-AI-assessed, likely illegal, errors), a **Stop** button and the log. Runs live in the API process:
+AI-assessed, likely illegal, rejected, errors), the rejected hosts, a **Stop** button and the log. Runs live in the API process:
 restarting the backend forgets the run list (the candidates stay). **Which sources pay off**
 counts, per source, candidates, reachable, likely illegal, submitted and valid — put your time
 where the valid points come from.

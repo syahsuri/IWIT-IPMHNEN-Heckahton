@@ -1,23 +1,18 @@
 import type {
+  AIStatus,
+  AbuseDraft,
+  AbuseKind,
+  AbuseReport,
+  AbuseReportInput,
+  AbuseReportPatch,
+  AbuseTarget,
   ActivityLog,
   AddCandidatesInput,
   AddCandidatesResult,
-  AIStatus,
+  ApiErrorBody,
   AssessResult,
   AutoJob,
   AutoSeed,
-  CrtshJobInput,
-  SnowballJobInput,
-  SourceStat,
-  DiscoveryResult,
-  Intel,
-  OfficialStatus,
-  QueriesResult,
-  SiteCheckResult,
-  SubmissionBulkResult,
-  TriageRequest,
-  TriageResult,
-  ApiErrorBody,
   BackupInfo,
   BulkUpdateResult,
   Candidate,
@@ -25,25 +20,58 @@ import type {
   CandidateDetail,
   CandidateFacets,
   CandidateInput,
+  CandidateSignals,
+  Case,
+  CaseCreateInput,
+  CaseEffects,
+  CaseHistoryItem,
+  CaseListItem,
+  CaseScore,
+  CaseUpdateInput,
+  ClaimsValidation,
+  ClusterResult,
   ConsistencyReport,
+  CrtshJobInput,
   Dashboard,
+  DiscoveryResult,
+  DossierVersion,
+  EffectCheck,
   Evidence,
   EvidenceInput,
   HealthResponse,
   ImportPreview,
   ImportResult,
+  Intel,
+  ItemCode,
+  OfficialStatus,
   Page,
+  PresubmitResult,
+  QueriesResult,
+  QuoteCheck,
+  RawSearchHit,
+  RecheckInput,
   RepairAction,
   ReportInfo,
   ResearchSource,
   ResearchSourceInput,
   ScoreSummary,
+  SiteCheckResult,
+  SnowballJobInput,
+  SourceStat,
   StatusDecision,
   Submission,
+  SubmissionBulkResult,
   SubmissionInput,
+  SubmissionLog,
+  SubmissionLogEntry,
+  SubmissionLogInput,
   SystemInfo,
   TeamMember,
   TeamMemberInput,
+  TeamProfile,
+  TeamScore,
+  TriageRequest,
+  TriageResult,
   UrlCheck,
   UrlDuplicateCheck,
 } from "@/types/api";
@@ -238,12 +266,88 @@ export const api = {
       form.append("file", file);
       return request<ImportPreview>("/import/candidates/preview", { method: "POST", body: form });
     },
-    commit: (token: string, includeDuplicates: boolean) =>
+    commit: (token: string, includeDuplicates: boolean, updateExisting = false) =>
       request<ImportResult>("/import/candidates/commit", {
         method: "POST",
-        json: { token, include_duplicates: includeDuplicates },
+        json: { token, include_duplicates: includeDuplicates, update_existing: updateExisting },
       }),
     templateUrl: (format: "csv" | "xlsx") => `/api/import/candidates/template?format=${format}`,
+  },
+  cases: {
+    list: () => request<CaseListItem[]>("/cases"),
+    get: (id: string) => request<Case>(`/cases/${enc(id)}`),
+    create: (body: CaseCreateInput) => request<Case>("/cases", { method: "POST", json: body }),
+    fromCandidate: (candidateId: string) => request<Case>(`/cases/from-candidate/${enc(candidateId)}`, { method: "POST" }),
+    /** ``body.version`` is the version the user edited; the server refuses (409) if it changed since. */
+    update: (id: string, body: CaseUpdateInput) => request<Case>(`/cases/${enc(id)}`, { method: "PATCH", json: body }),
+    remove: (id: string) => request<void>(`/cases/${enc(id)}`, { method: "DELETE" }),
+    itemCodes: () => request<ItemCode[]>("/cases/item-codes"),
+    profile: () => request<TeamProfile>("/cases/profile"),
+    saveProfile: (body: TeamProfile) => request<TeamProfile>("/cases/profile", { method: "PUT", json: body }),
+    teamScore: () => request<TeamScore>("/cases/team-score"),
+    validateClaims: (claimsJson: unknown, pageCount?: number) =>
+      request<ClaimsValidation>("/cases/validate-claims", { method: "POST", json: { claims_json: claimsJson, page_count: pageCount ?? null } }),
+    cluster: (id: string) => request<ClusterResult>(`/cases/${enc(id)}/cluster`),
+    score: (id: string) => request<CaseScore>(`/cases/${enc(id)}/score`),
+    claimsPreview: (id: string) =>
+      request<{ claims_json: unknown; validation: ClaimsValidation }>(`/cases/${enc(id)}/claims-preview`),
+    generateDossier: (id: string) => request<DossierVersion>(`/cases/${enc(id)}/dossier`, { method: "POST" }),
+    dossiers: (id: string) => request<DossierVersion[]>(`/cases/${enc(id)}/dossiers`),
+    dossierPdfUrl: (id: string, version: string) => `/api/cases/${enc(id)}/dossiers/${enc(version)}/pdf`,
+    dossierClaimsUrl: (id: string, version: string) => `/api/cases/${enc(id)}/dossiers/${enc(version)}/claims.json`,
+    presubmit: (id: string, body: { planned_submit_at?: string | null; recheck_site?: boolean }) =>
+      request<PresubmitResult>(`/cases/${enc(id)}/presubmit`, { method: "POST", json: body }),
+    history: (id: string) => request<CaseHistoryItem[]>(`/cases/${enc(id)}/history`),
+    uploadScreenshot: (id: string, file: File, meta: { domain: string; url_shown: string; taken_at: string; caption: string }) => {
+      const form = new FormData();
+      form.append("file", file);
+      for (const [key, value] of Object.entries(meta)) form.append(key, value);
+      return request<Case>(`/cases/${enc(id)}/screenshots`, { method: "POST", body: form });
+    },
+    screenshotUrl: (id: string, sha: string) => `/api/cases/${enc(id)}/screenshots/${enc(sha)}`,
+    removeScreenshot: (id: string, sha: string) => request<Case>(`/cases/${enc(id)}/screenshots/${enc(sha)}`, { method: "DELETE" }),
+  },
+  abuse: {
+    targets: (caseId: string) => request<AbuseTarget[]>(`/cases/${enc(caseId)}/abuse/targets`),
+    draft: (caseId: string, body: { kind: AbuseKind; provider: string; recipient?: string }) =>
+      request<AbuseDraft>(`/cases/${enc(caseId)}/abuse/draft`, { method: "POST", json: body }),
+    list: (caseId: string) => request<{ reports: AbuseReport[]; first_submission_at: string | null }>(`/cases/${enc(caseId)}/abuse`),
+    create: (caseId: string, body: AbuseReportInput) => request<AbuseReport>(`/cases/${enc(caseId)}/abuse`, { method: "POST", json: body }),
+    update: (reportId: string, body: AbuseReportPatch) => request<AbuseReport>(`/abuse/${enc(reportId)}`, { method: "PATCH", json: body }),
+    reply: (reportId: string, body: { received_at: string; summary: string; official: boolean }) =>
+      request<AbuseReport>(`/abuse/${enc(reportId)}/replies`, { method: "POST", json: body }),
+    uploadScreenshot: (reportId: string, file: File, meta: { url_shown: string; taken_at: string; caption: string }) => {
+      const form = new FormData();
+      form.append("file", file);
+      for (const [key, value] of Object.entries(meta)) form.append(key, value);
+      return request<AbuseReport>(`/abuse/${enc(reportId)}/screenshots`, { method: "POST", body: form });
+    },
+    screenshotUrl: (reportId: string, sha: string) => `/api/abuse/${enc(reportId)}/screenshots/${enc(sha)}`,
+    removeScreenshot: (reportId: string, sha: string) =>
+      request<AbuseReport>(`/abuse/${enc(reportId)}/screenshots/${enc(sha)}`, { method: "DELETE" }),
+  },
+  effects: {
+    get: (caseId: string) => request<CaseEffects>(`/cases/${enc(caseId)}/effects`),
+    recheck: (caseId: string, body: RecheckInput) =>
+      request<CaseEffects>(`/cases/${enc(caseId)}/effects/recheck`, { method: "POST", json: body }),
+    recheckSubmitted: (body: RecheckInput) =>
+      request<{ checked: number; checks: EffectCheck[] }>("/effects/recheck-submitted", { method: "POST", json: body }),
+  },
+  submissionLog: {
+    list: (caseId?: string) => request<SubmissionLog>(`/submission-log${caseId ? `?case_id=${enc(caseId)}` : ""}`),
+    record: (body: SubmissionLogInput) => request<SubmissionLogEntry>("/submission-log", { method: "POST", json: body }),
+    annotate: (entryId: string, body: { platform_submission_id?: string; note?: string }) =>
+      request<SubmissionLogEntry>(`/submission-log/${enc(entryId)}`, { method: "PATCH", json: body }),
+  },
+  signals: {
+    get: (candidateId: string) => request<CandidateSignals>(`/candidates/${enc(candidateId)}/signals`),
+    collect: (candidateId: string, lookups = { favicon: true, dns: true, rdap: true, certs: true }) =>
+      request<CandidateSignals>(`/candidates/${enc(candidateId)}/signals`, { method: "POST", json: lookups }),
+  },
+  raw: {
+    bodyUrl: (sha: string) => `/api/raw/${enc(sha)}/body`,
+    search: (sha: string, q: string) => request<RawSearchHit[]>(`/raw/${enc(sha)}/search?q=${enc(q)}`),
+    checkQuote: (sha: string, quote: string) => request<QuoteCheck>(`/raw/${enc(sha)}/quote`, { method: "POST", json: { quote } }),
   },
   urls: {
     normalize: (url: string) => request<UrlCheck>("/urls/normalize", { method: "POST", json: { url } }),

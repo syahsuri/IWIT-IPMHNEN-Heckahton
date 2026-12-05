@@ -5,6 +5,20 @@ classifies it; nothing is written to the tables. The parsed rows are staged in
 ``data/.imports/<token>.json``. ``commit`` re-checks duplicates against the
 current data and writes all accepted rows in one all-or-nothing bulk insert
 (with a backup taken first).
+
+**Merging a teammate's export.** Each team member runs IWIT on their own
+laptop; they exchange the *Full candidate dataset* export and import each
+other's file. For a URL both already have, :func:`merge_changes` brings over
+what is new instead of skipping the row:
+
+* empty fields are filled; when both sides have a different value, the side
+  edited more recently (``Updated at``) wins;
+* a decided review status is never replaced by ``New``; between two decisions
+  the more recent edit wins (and Approved / Ready still need evidence);
+* the latest site check and AI assessment are taken by their own timestamps.
+
+``updated_at`` keeps the original edit time, so the same files can be
+exchanged again and again in both directions without ping-pong.
 """
 
 from __future__ import annotations
@@ -12,6 +26,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -19,8 +34,9 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
+from app.models.candidate import Candidate
 from app.models.common import now
-from app.models.enums import EvidenceQuality, InternalStatus, Priority
+from app.models.enums import AIVerdict, EvidenceQuality, InternalStatus, Priority, SiteStatus
 from app.schemas.candidates import CandidateCreate
 from app.services.activity_service import log_activity
 from app.services.candidate_service import require_evidence
@@ -37,8 +53,8 @@ STAGING_DIR = ".imports"
 STAGING_TTL = timedelta(hours=24)
 _TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
 
-RowStatus = Literal["new", "duplicate_existing", "duplicate_in_file", "invalid"]
-STATUSES: tuple[RowStatus, ...] = ("new", "duplicate_existing", "duplicate_in_file", "invalid")
+RowStatus = Literal["new", "update", "duplicate_existing", "duplicate_in_file", "invalid"]
+STATUSES: tuple[RowStatus, ...] = ("new", "update", "duplicate_existing", "duplicate_in_file", "invalid")
 
 # Header aliases (compared after lowercasing and removing non-alphanumerics).
 _ALIASES: dict[str, list[str]] = {
@@ -54,27 +70,40 @@ _ALIASES: dict[str, list[str]] = {
     "priority": ["priority", "prioritas"],
     "reviewer_notes": ["reviewernotes", "notes", "comments", "catatan"],
 }
-_FIELD_BY_ALIAS = {alias: f for f, aliases in _ALIASES.items() for alias in aliases}
+# Columns of IWIT exports used only to merge a teammate's data: the latest site
+# check / AI assessment and the time of the last edit.
+_SYSTEM_ALIASES: dict[str, list[str]] = {
+    "site_status": ["sitestatus"],
+    "site_checked_at": ["sitecheckedat"],
+    "site_title": ["sitetitle"],
+    "site_final_url": ["sitefinalurl"],
+    "ai_category": ["aicategory"],
+    "ai_verdict": ["aiverdict"],
+    "ai_confidence": ["aiconfidence"],
+    "ai_summary": ["aisummary"],
+    "ai_assessed_at": ["aiassessedat"],
+    "updated_at": ["updatedat", "lastupdated"],
+}
+_FIELD_BY_ALIAS = {alias: f for f, aliases in (_ALIASES | _SYSTEM_ALIASES).items() for alias in aliases}
 # Columns that appear in IWIT exports but are recalculated, never imported.
 _DERIVED = {
     "id",
     "normalizedurl",
+    "domain",
     "submissionstatus",
     "submissiontimestamp",
     "officialrejectionreason",
     "createdat",
-    "updatedat",
-    # written by site checks / the AI assistant, never imported
-    "sitestatus",
-    "sitecheckedat",
-    "sitetitle",
-    "sitefinalurl",
-    "aicategory",
-    "aiverdict",
-    "aiconfidence",
-    "aisummary",
-    "aiassessedat",
 }
+
+HUMAN_FIELDS = (
+    "category", "discovery_source", "discovery_date", "researcher", "evidence_url",
+    "evidence_notes", "evidence_quality", "priority", "reviewer_notes",
+)
+SITE_FIELDS = ("site_status", "site_checked_at", "site_title", "site_final_url")
+AI_FIELDS = ("ai_category", "ai_verdict", "ai_confidence", "ai_summary", "ai_assessed_at")
+_TEXT_LIMITS = {"site_title": 300, "site_final_url": 2000, "ai_category": 100, "ai_summary": 2000}
+_DATETIME_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M")
 _ENUMS: dict[str, dict[str, str]] = {
     "internal_status": {s.value.lower(): s.value for s in InternalStatus} | {"ready": "Ready to Submit"},
     "priority": {p.value.lower(): p.value for p in Priority},
@@ -115,6 +144,7 @@ class ImportRow:
     warnings: list[str] = field(default_factory=list)
     existing_id: str | None = None
     first_row: int | None = None
+    changes: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -135,10 +165,14 @@ class ImportResult:
     skipped_invalid: int
     created_ids: list[str]
     file_name: str
+    updated: int = 0
+    unchanged: int = 0
+    updated_ids: list[str] = field(default_factory=list)
 
 
 def _norm(header: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", header.lower())
+    # Export headers carry the timezone: "Updated at (Asia/Jakarta)".
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"\([^)]*\)\s*$", "", header).lower())
 
 
 def _map_columns(headers: list[str]) -> tuple[list[ColumnMapping], dict[str, int]]:
@@ -149,7 +183,7 @@ def _map_columns(headers: list[str]) -> tuple[list[ColumnMapping], dict[str, int
         target = _FIELD_BY_ALIAS.get(key)
         if target and target not in index:
             index[target] = i
-            mapping.append(ColumnMapping(header, target, "imported"))
+            mapping.append(ColumnMapping(header, target, "used to merge" if target in _SYSTEM_ALIASES else "imported"))
         elif target:
             mapping.append(ColumnMapping(header, None, f"ignored: another column already maps to {target}"))
         elif key in _DERIVED:
@@ -196,6 +230,117 @@ def _parse_row(raw: dict[str, str]) -> tuple[dict[str, Any], list[dict[str, str]
     return payload, errors
 
 
+def _parse_datetime(text: str) -> datetime | None:
+    text = text.strip()
+    try:
+        value = datetime.fromisoformat(text)
+    except ValueError:
+        value = None
+        for fmt in _DATETIME_FORMATS:
+            try:
+                value = datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                continue
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        from app.config import get_settings
+
+        value = value.replace(tzinfo=get_settings().tz)
+    return value
+
+
+def _parse_system(raw: dict[str, str]) -> tuple[dict[str, Any], list[str]]:
+    """Site check / AI / last-edit columns of an IWIT export. Bad values are dropped with a warning."""
+    extras: dict[str, Any] = {}
+    warnings: list[str] = []
+    for name, value in raw.items():
+        value = value.strip()
+        if not value:
+            continue
+        if name == "site_status":
+            match = next((s.value for s in SiteStatus if s.value.lower() == value.lower()), None)
+        elif name == "ai_verdict":
+            match = next((v.value for v in AIVerdict if v.value.lower() == value.lower()), None)
+        elif name == "ai_confidence":
+            match = int(float(value)) if re.fullmatch(r"\d{1,3}(\.\d+)?", value) and float(value) <= 100 else None
+        elif name.endswith("_at"):
+            parsed = _parse_datetime(value)
+            match = parsed.isoformat() if parsed else None
+        else:
+            match = value[: _TEXT_LIMITS.get(name, 2000)]
+        if match is None:
+            warnings.append(f"Ignored {name.replace('_', ' ')} '{value}'.")
+        else:
+            extras[name] = match
+    return extras, warnings
+
+
+def _dt(value: Any) -> datetime | None:
+    if value in (None, ""):
+        return None
+    return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+
+
+def _blank(name: str, value: Any) -> bool:
+    return value in (None, "") or (name == "category" and value == "Uncategorized")
+
+
+def merge_changes(
+    local: Candidate, payload: dict[str, Any], provided: set[str], extras: dict[str, Any], evidence_records: int = 0
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """What a file row adds to an existing candidate (see the module docstring).
+
+    ``payload`` is the row's validated ``CandidateCreate`` (JSON mode), ``provided``
+    the fields that had a value in the file, ``extras`` its site / AI / updated_at
+    columns. Returns the storage changes and a readable diff.
+    """
+    current = local.model_dump(mode="json")
+    file_updated = _dt(extras.get("updated_at"))
+    file_newer = file_updated is not None and file_updated > local.updated_at
+    changes: dict[str, Any] = {}
+    diff: list[dict[str, str]] = []
+
+    def take(name: str, value: Any) -> None:
+        changes[name] = value
+        diff.append({"field": name, "old": "" if current.get(name) is None else str(current.get(name)), "new": "" if value is None else str(value)})
+
+    for name in HUMAN_FIELDS:
+        new, old = payload.get(name), current.get(name)
+        if name not in provided or _blank(name, new) or new == old:
+            continue
+        if _blank(name, old) or file_newer:
+            take(name, new)
+
+    status_new, status_old = payload.get("internal_status"), current.get("internal_status")
+    if "internal_status" in provided and status_new and status_new != status_old:
+        if status_old == InternalStatus.NEW.value or (status_new != InternalStatus.NEW.value and file_newer):
+            merged = {**current, **changes}
+            try:
+                require_evidence(status_new, merged.get("evidence_url") or "", merged.get("evidence_notes") or "", evidence_records)
+            except BusinessRuleError:
+                pass  # no evidence on either side: keep the local status
+            else:
+                take("internal_status", status_new)
+    human_changed = bool(changes)
+
+    for stamp, group, label in (("site_checked_at", SITE_FIELDS, "site_status"), ("ai_assessed_at", AI_FIELDS, "ai_verdict")):
+        theirs, ours = _dt(extras.get(stamp)), getattr(local, stamp)
+        if theirs is None or not extras.get(label) or (ours is not None and theirs <= ours):
+            continue
+        for name in group:
+            changes[name] = extras.get(name, None if name in ("ai_confidence", "site_status", "ai_verdict") else "")
+        diff.append({"field": label, "old": str(current.get(label) or ""), "new": str(extras[label])})
+
+    if changes:
+        if human_changed:
+            changes["updated_at"] = max(local.updated_at, file_updated) if file_updated else now()
+        else:
+            changes["updated_at"] = local.updated_at  # only advisory data arrived: not an edit
+    return changes, diff
+
+
 def _staging_dir(storage: Storage) -> Path:
     return storage.settings.data_dir / STAGING_DIR
 
@@ -222,16 +367,20 @@ def preview(storage: Storage, file_name: str, content: bytes) -> ImportPreview:
             status_code=422,
         )
 
-    existing: dict[str, str] = {}
+    existing: dict[str, Candidate] = {}
     for candidate in sorted(storage.candidates.view().models, key=creation_order):
-        existing.setdefault(candidate.normalized_url, candidate.id)
+        existing.setdefault(candidate.normalized_url, candidate)  # type: ignore[arg-type]
+    evidence_counts = _evidence_counts(storage)
     team = {m.name.strip().casefold() for m in storage.team_members.view().models}
 
     seen: dict[str, int] = {}
     rows: list[ImportRow] = []
     staged: list[dict[str, Any]] = []
     for row_number, cells in table.rows:
-        raw = {name: (cells[i] if i < len(cells) else "") for name, i in index.items()}
+        cells_by_field = {name: (cells[i] if i < len(cells) else "") for name, i in index.items()}
+        raw = {name: value for name, value in cells_by_field.items() if name not in _SYSTEM_ALIASES}
+        extras, system_warnings = _parse_system({n: v for n, v in cells_by_field.items() if n in _SYSTEM_ALIASES})
+        provided = sorted(name for name, value in raw.items() if value.strip() and name != "original_url")
         payload, errors = _parse_row(raw)
         model: CandidateCreate | None = None
         try:
@@ -250,7 +399,7 @@ def preview(storage: Storage, file_name: str, content: bytes) -> ImportPreview:
 
         check = validate_url(raw.get("original_url", ""))
         normalized = check.normalized
-        warnings: list[str] = []
+        warnings: list[str] = list(system_warnings)
         researcher = payload.get("researcher", "")
         if researcher and researcher.casefold() not in team:
             warnings.append(f"Researcher '{researcher}' is not a registered team member.")
@@ -272,10 +421,17 @@ def preview(storage: Storage, file_name: str, content: bytes) -> ImportPreview:
         elif normalized in seen:
             result.status, result.first_row = "duplicate_in_file", seen[normalized]
         elif normalized in existing:
-            result.status, result.existing_id = "duplicate_existing", existing[normalized]
+            local = existing[normalized]
+            result.status, result.existing_id = "duplicate_existing", local.id
+            _, result.changes = merge_changes(local, model.model_dump(mode="json"), set(provided), extras, evidence_counts[local.id])  # type: ignore[union-attr]
+            if result.changes:
+                result.status = "update"
         if result.status != "invalid":
             seen.setdefault(normalized, row_number)  # type: ignore[arg-type]
-            staged.append({"row": row_number, "status": result.status, "normalized_url": normalized, "payload": model.model_dump(mode="json")})  # type: ignore[union-attr]
+            staged.append({
+                "row": row_number, "status": result.status, "normalized_url": normalized,
+                "payload": model.model_dump(mode="json"), "extras": extras, "provided": provided,  # type: ignore[union-attr]
+            })
         rows.append(result)
 
     _cleanup_staging(storage)
@@ -288,7 +444,20 @@ def preview(storage: Storage, file_name: str, content: bytes) -> ImportPreview:
     return ImportPreview(token, file_name, table.sheet, len(rows), counts, columns, rows)
 
 
-def commit(storage: Storage, token: str, include_duplicates: bool, actor: str) -> ImportResult:
+def _evidence_counts(storage: Storage) -> Counter[str]:
+    return Counter(e.candidate_id for e in storage.evidence.view().models)  # type: ignore[attr-defined]
+
+
+def _new_record(row: dict[str, Any]) -> dict[str, Any]:
+    """Payload of a created candidate: the row plus its site / AI data and original edit time."""
+    extras = dict(row.get("extras") or {})
+    record = {**row["payload"], **{k: v for k, v in extras.items() if k != "updated_at"}}
+    if extras.get("updated_at"):
+        record["updated_at"] = extras["updated_at"]
+    return record
+
+
+def commit(storage: Storage, token: str, include_duplicates: bool, actor: str, update_existing: bool = False) -> ImportResult:
     missing = AppError("This import preview has expired or was already used. Upload the file again.", code="import_not_found", status_code=404)
     if not _TOKEN_RE.match(token or ""):
         raise missing
@@ -298,17 +467,33 @@ def commit(storage: Storage, token: str, include_duplicates: bool, actor: str) -
     staged = json.loads(path.read_text(encoding="utf-8"))
 
     with storage.candidates.locked():
-        current = {c.normalized_url for c in storage.candidates.view().models}
+        current: dict[str, Candidate] = {}
+        for candidate in sorted(storage.candidates.view().models, key=creation_order):
+            current.setdefault(candidate.normalized_url, candidate)  # type: ignore[arg-type]
+        evidence_counts = _evidence_counts(storage)
         accepted: list[dict[str, Any]] = []
-        skipped_duplicates = 0
+        updates: dict[str, dict[str, Any]] = {}
+        skipped_duplicates = unchanged = 0
         for row in staged["rows"]:
             status = row["status"]
-            if status == "new" and row["normalized_url"] in current:
+            local = current.get(row["normalized_url"])
+            if status == "new" and local is not None:
                 status = "duplicate_existing"  # recorded by someone after the preview
-            if status == "new" or include_duplicates:
-                accepted.append(row["payload"])
+            if status == "new":
+                accepted.append(_new_record(row))
+            elif status in ("update", "duplicate_existing") and local is not None and update_existing:
+                changes, _ = merge_changes(
+                    local, row["payload"], set(row.get("provided") or ()), row.get("extras") or {}, evidence_counts[local.id]
+                )
+                if changes and local.id not in updates:
+                    updates[local.id] = changes
+                else:
+                    unchanged += 1
+            elif include_duplicates:
+                accepted.append(_new_record(row))
             else:
                 skipped_duplicates += 1
+        updated = storage.candidates.update_rows(updates, reason="import-merge") if updates else []
         created = storage.candidates.bulk_create(accepted, reason="import") if accepted else []
     path.unlink(missing_ok=True)
 
@@ -318,8 +503,8 @@ def commit(storage: Storage, token: str, include_duplicates: bool, actor: str) -
         "candidate.imported",
         "candidate",
         "",
-        f"{len(created)} created from {staged['file_name']}; {skipped_duplicates} duplicates skipped; "
-        f"{staged['invalid']} invalid rows skipped",
+        f"{len(created)} created, {len(updated)} updated from {staged['file_name']}; "
+        f"{unchanged} already up to date; {skipped_duplicates} duplicates skipped; {staged['invalid']} invalid rows skipped",
     )
     return ImportResult(
         created=len(created),
@@ -327,6 +512,9 @@ def commit(storage: Storage, token: str, include_duplicates: bool, actor: str) -
         skipped_invalid=staged["invalid"],
         created_ids=[c.id for c in created][:200],
         file_name=staged["file_name"],
+        updated=len(updated),
+        unchanged=unchanged,
+        updated_ids=[c.id for c in updated][:200],
     )
 
 

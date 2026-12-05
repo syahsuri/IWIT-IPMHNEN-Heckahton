@@ -185,10 +185,8 @@ def _is_ip_like(host: str) -> bool:
     return all(label.isdigit() for label in labels if label) and any(labels)
 
 
-# Second-level suffixes under which the registrable domain has three labels
-# (``toko.co.id``). Not the full Public Suffix List: enough for the TLDs the
-# team meets, and only used for *warnings* about related URLs, never for the
-# competition's duplicate rule.
+# Fallback when the Public Suffix List snapshot is missing: second-level suffixes under which the
+# registrable domain has three labels (``toko.co.id``).
 _MULTI_LABEL_SUFFIXES = frozenset(
     {
         "co.id", "or.id", "ac.id", "go.id", "web.id", "my.id", "biz.id", "sch.id", "net.id",
@@ -200,6 +198,7 @@ _MULTI_LABEL_SUFFIXES = frozenset(
 )
 # Hosting platforms where every subdomain is a separate site run by a different
 # owner (``slotgacor.blogspot.com``): the subdomain is the "registrable" part.
+# Applied on top of the PSL's private section (some of these are not listed there).
 _SHARED_HOSTING_SUFFIXES = frozenset(
     {
         "blogspot.com", "wordpress.com", "github.io", "gitlab.io", "netlify.app", "vercel.app",
@@ -212,15 +211,59 @@ _SHARED_HOSTING_SUFFIXES = frozenset(
 
 
 def base_domain(host: str) -> str:
-    """Approximate registrable domain of a normalized host.
+    """Registrable domain (eTLD+1) of a normalized host, from the bundled Public Suffix List.
 
-    ``blog.tokobudi.id`` -> ``tokobudi.id``; ``toko.co.id`` stays ``toko.co.id``;
-    ``a.b.blogspot.com`` -> ``b.blogspot.com``.
+    ``blog.tokobudi.id`` -> ``tokobudi.id``; ``a.toko.co.id`` -> ``toko.co.id``;
+    ``a.b.blogspot.com`` -> ``b.blogspot.com`` (private suffix: each subdomain is its own site).
     """
-    labels = host.lower().split(".")
-    if len(labels) > 2 and ".".join(labels[-2:]) in (_SHARED_HOSTING_SUFFIXES | _MULTI_LABEL_SUFFIXES):
+    from app.services import psl  # local import: psl is optional at import time
+
+    host = host.lower().strip(".")
+    labels = host.split(".")
+    if len(labels) > 2 and ".".join(labels[-2:]) in _SHARED_HOSTING_SUFFIXES:
+        return ".".join(labels[-3:])
+    if psl.available():
+        return psl.registrable_domain(host)
+    if len(labels) > 2 and ".".join(labels[-2:]) in _MULTI_LABEL_SUFFIXES:
         return ".".join(labels[-3:])
     return ".".join(labels[-2:])
+
+
+_AUTHORITY_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.\-]*://)?([^/?#\\]*)")
+
+
+def seed_domain(raw: str) -> str:
+    """Seed domain of a submission (handbook 2.1): lowercase eTLD+1, no ``www``, path, port or scheme.
+
+    Accepts a URL or a bare host, also an internationalized one (``mañana.com`` -> ``xn--maana-pta.com``).
+    Raises :class:`InvalidURLError` for IP addresses, localhost, credentials or malformed hosts.
+    """
+    text = (raw or "").strip()
+    if not text:
+        raise InvalidURLError("empty", "Empty domain.")
+    match = _AUTHORITY_RE.match(text)
+    authority = match.group(1) if match else ""
+    if "@" in authority:
+        raise InvalidURLError("credentials", "Credentials are not part of a domain.")
+    authority = re.sub(r":\d*$", "", authority).strip().strip(".").lower()
+    try:
+        host = ".".join(
+            label if label.isascii() else label.encode("idna").decode("ascii") for label in authority.split(".")
+        )
+    except UnicodeError as exc:
+        raise InvalidURLError("invalid_host", f"Not a valid internationalized domain: {authority}") from exc
+    check = validate_url(host)
+    if not check.valid or not check.normalized:
+        raise InvalidURLError(check.error_code or "invalid_host", check.error_message or f"Not a valid domain: {raw}")
+    return base_domain(check.normalized.split("/", 1)[0])
+
+
+def same_seed(a: str, b: str) -> bool:
+    """True when two hosts/URLs share a seed domain (their subdomains count as one, anti-farming)."""
+    try:
+        return seed_domain(a) == seed_domain(b)
+    except InvalidURLError:
+        return False
 
 
 def url_relation(a: str, b: str) -> str | None:

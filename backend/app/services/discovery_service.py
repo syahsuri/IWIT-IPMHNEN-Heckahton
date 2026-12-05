@@ -72,6 +72,18 @@ COMMON_PLATFORMS = frozenset(
         "kominfo.go.id", "komdigi.go.id", "ojk.go.id", "polri.go.id", "trustpositif.komdigi.go.id",
         "aduankonten.id", "imphnen.dev", "crt.sh", "archive.org", "w3.org", "schema.org", "example.com",
         "example.id", "localhost.localdomain",
+        # Live chat, support and freelance widgets that gambling pages link to (not the operator).
+        "lc.chat", "livechat.com", "livechatinc.com", "tawk.to", "zendesk.com", "zdassets.com", "zopim.com",
+        "jivosite.com", "jivochat.com", "crisp.chat", "tidio.com", "intercom.io", "seoclerk.com",
+        "fiverr.com", "upwork.com",
+        # Analytics, CDNs, fonts and share buttons.
+        "google-analytics.com", "googletagmanager.com", "googleapis.com", "doubleclick.net",
+        "googlesyndication.com", "cloudflareinsights.com", "jsdelivr.net", "cdnjs.com", "unpkg.com",
+        "bootstrapcdn.com", "jquery.com", "fontawesome.com", "histats.com", "statcounter.com",
+        "addtoany.com", "sharethis.com", "gravatar.com", "wp.com", "wordpress.org", "dmca.com",
+        # Licence bodies and responsible-gambling sites that pages cite (not targets themselves).
+        "begambleaware.org", "gamcare.org.uk", "pagcor.ph", "mga.org.mt", "gaming-curacao.com",
+        "curacao-egaming.com", "itechlabs.com", "gaminglabs.com", "ecogra.org",
     }
 )
 SHORTENERS = frozenset(
@@ -79,6 +91,8 @@ SHORTENERS = frozenset(
         "bit.ly", "s.id", "tinyurl.com", "cutt.ly", "linktr.ee", "rebrand.ly", "is.gd", "v.gd", "ow.ly",
         "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnk.bio", "heylink.me", "linkin.bio", "bio.link",
         "shope.ee", "lynk.id", "msha.ke", "taplink.cc", "beacons.ai", "solo.to", "bitly.com",
+        "pxl.to", "t2m.io", "bit.do", "cutt.us", "short.gy", "shorturl.asia", "tny.im", "urlz.fr",
+        "linkr.bio", "allmylinks.com", "linkfly.to", "l.ead.me", "smarturl.it", "trib.al",
     }
 )
 _PROTECTED_SUFFIXES = (".go.id", ".ac.id", ".sch.id", ".mil.id", ".gov", ".edu")

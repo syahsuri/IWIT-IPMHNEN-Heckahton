@@ -18,9 +18,15 @@ class ImportRowError(BaseModel):
     message: str
 
 
+class ImportChangeOut(BaseModel):
+    field: str
+    old: str
+    new: str
+
+
 class ImportRowOut(BaseModel):
     row: int
-    status: Literal["new", "duplicate_existing", "duplicate_in_file", "invalid"]
+    status: Literal["new", "update", "duplicate_existing", "duplicate_in_file", "invalid"]
     original_url: str
     normalized_url: str | None
     values: dict[str, str | None]
@@ -28,6 +34,7 @@ class ImportRowOut(BaseModel):
     warnings: list[str]
     existing_id: str | None
     first_row: int | None
+    changes: list[ImportChangeOut] = []
 
 
 class ImportPreviewOut(BaseModel):
@@ -45,6 +52,9 @@ class ImportCommitIn(InputModel):
     include_duplicates: bool = Field(
         default=False, description="Also create rows whose normalized URL is already recorded (flagged as internal duplicates)."
     )
+    update_existing: bool = Field(
+        default=False, description="Merge newer information from the file into candidates already recorded (teammate exchange)."
+    )
 
 
 class ImportResultOut(BaseModel):
@@ -53,6 +63,9 @@ class ImportResultOut(BaseModel):
     skipped_invalid: int
     created_ids: list[str]
     file_name: str
+    updated: int = 0
+    unchanged: int = 0
+    updated_ids: list[str] = []
 
 
 class ReportOut(BaseModel):

@@ -1,0 +1,79 @@
+{
+  "_source": "Handbook Hackathon 303 v1.0, Lampiran A (pages 22-23). Copied verbatim; codes must be used exactly as written - unknown codes are not scored.",
+  "_policy_note": "allowed=false marks items this project will NOT support (unauthorized access / modification of third-party systems; see docs/hackathon-303/PIPELINE.md section 2). Never generate claims for them.",
+  "groups": {
+    "A.1": "Bukti dasar",
+    "A.2": "Klaster",
+    "A.3": "Akses lebih dalam",
+    "A.4": "Uang dan legal",
+    "A.5": "Tindakan terverifikasi (milestone, diambil tertinggi)"
+  },
+  "items": [
+    {"code": "EVID_BASIC", "points": 1, "class": "AUTO", "group": "A.1", "basis": "Domain aktif, screenshot ber-timestamp, ringkasan", "allowed": true},
+    {"code": "EVID_ACTIVE", "points": 1, "class": "AUTO", "group": "A.1", "basis": "Bukti aktif saat diperiksa: header, IP, ASN, permalink arsip", "allowed": true},
+    {"code": "EVID_KEYWORD", "points": 1, "class": "AUTO", "group": "A.1", "basis": "Elemen judol terverifikasi: kata kunci, RTP, deposit/WD, bonus, pasaran", "allowed": true},
+    {"code": "EVID_FINGERPRINT", "points": 1, "class": "AUTO", "group": "A.1", "basis": "Framework, tema/vendor, hosting, registrar, CDN", "allowed": true},
+    {"code": "LINK_ALT", "points": 2, "class": "AUTO", "group": "A.1", "basis": "Halaman link alternatif dengan >=2 mirror", "allowed": true},
+
+    {"code": "KLASTER_SIG1", "points": 1, "class": "AUTO", "group": "A.2", "basis": "Satu sinyal klaster (favicon/tracker/cert/APK/infra/pola seri)", "allowed": true},
+    {"code": "KLASTER_SIG2", "points": 2, "class": "AUTO", "group": "A.2", "basis": ">=2 sinyal dari >=2 kelas independen", "allowed": true},
+    {"code": "KLASTER_3", "points": 3, "class": "AUTO", "group": "A.2", "basis": ">=3 domain dengan >=2 kelas sinyal, dedup rapi", "allowed": true},
+    {"code": "KLASTER_10", "points": 3, "class": "AUTO", "group": "A.2", "basis": ">=10 domain terverifikasi", "allowed": true},
+    {"code": "KLASTER_DOSSIER", "points": 3, "class": "SEMI", "group": "A.2", "basis": "Timeline rotasi domain, peta jaringan, arsip lengkap", "allowed": true},
+
+    {"code": "DEEP_DIRLIST", "points": 2, "class": "AUTO", "group": "A.3", "basis": "Directory listing atau bucket CDN terbuka", "allowed": false},
+    {"code": "DEEP_SOURCEMAP", "points": 2, "class": "AUTO", "group": "A.3", "basis": "Sourcemap atau JS bundle terbaca", "allowed": false},
+    {"code": "DEEP_GIT", "points": 3, "class": "AUTO", "group": "A.3", "basis": ".git terbuka (config, HEAD)", "allowed": false},
+    {"code": "DEEP_LOG", "points": 3, "class": "AUTO", "group": "A.3", "basis": "Log viewer / /telescope / /horizon terbaca", "allowed": false},
+    {"code": "DEEP_ENV", "points": 3, "class": "AUTO", "group": "A.3", "basis": ".env terbaca, nama dan nilai variabel dilampirkan", "allowed": false},
+    {"code": "DEEP_PMA", "points": 3, "class": "SEMI", "group": "A.3", "basis": "phpMyAdmin/Adminer terbuka, dibaca saja", "allowed": false},
+    {"code": "DEEP_SQL", "points": 3, "class": "AUTO", "group": "A.3", "basis": "Backup .sql atau .zip terbaca", "allowed": false},
+    {"code": "DEEP_SOURCE", "points": 3, "class": "SEMI", "group": "A.3", "basis": "Source direkonstruksi dari .git, diarsipkan dengan hash", "allowed": false},
+    {"code": "DEEP_DATA", "points": 4, "class": "SEMI", "group": "A.3", "basis": "Isi data benar-benar terbaca (tabel user/bet/transaksi)", "allowed": false},
+    {"code": "DEEP_WRITE", "points": 4, "class": "SEMI", "group": "A.3", "basis": "Write access terbukti, before-after, sudah dikembalikan", "allowed": false},
+
+    {"code": "LEGAL_CLAIM", "points": 2, "class": "AUTO", "group": "A.4", "basis": "Klaim lisensi, ToS, badge 18+, kontak resmi didokumentasikan", "allowed": true},
+    {"code": "LEGAL_INCONSISTENT", "points": 3, "class": "SEMI", "group": "A.4", "basis": "Inkonsistensi klaim terbukti (lisensi palsu, entitas/alamat fiktif)", "allowed": true},
+    {"code": "ADS_NETWORK", "points": 3, "class": "AUTO", "group": "A.4", "basis": "Ad network / AdSense / Meta ad teridentifikasi", "allowed": true},
+    {"code": "ADS_REDIRECT", "points": 3, "class": "AUTO", "group": "A.4", "basis": "Rantai redirect iklan ke mirror terdokumentasi (<=5 hop)", "allowed": true},
+    {"code": "ADS_AUDIT", "points": 3, "class": "AUTO", "group": "A.4", "basis": "Audit pelacak lengkap: GA/GTM/Pixel/affiliate/sponsored", "allowed": true},
+    {"code": "ADS_STORE", "points": 3, "class": "AUTO", "group": "A.4", "basis": "APK atau Play Store listing teridentifikasi", "allowed": true},
+    {"code": "PAY_BANK", "points": 4, "class": "SEMI", "group": "A.4", "basis": "Rekening bank deposit: bank, nomor, nama terpampang", "allowed": true},
+    {"code": "PAY_EWALLET", "points": 4, "class": "SEMI", "group": "A.4", "basis": "E-wallet deposit dan nama terpampang", "allowed": true},
+    {"code": "PAY_QRIS", "points": 4, "class": "SEMI", "group": "A.4", "basis": "QRIS merchant / NMID", "allowed": true},
+    {"code": "PAY_VA", "points": 4, "class": "AUTO", "group": "A.4", "basis": "Prefix VA menandakan payment gateway", "allowed": true},
+    {"code": "PAY_MAP", "points": 4, "class": "SEMI", "group": "A.4", "basis": "Peta pembayaran lengkap: instrumen, PG, minimum, jam", "allowed": true},
+    {"code": "PAY_DOSSIER", "points": 4, "class": "JURI", "group": "A.4", "basis": "Paket pembayaran siap kirim ke PG atau bank", "allowed": true},
+
+    {"code": "ACT_TICKET", "points": 3, "class": "SEMI", "group": "A.5", "basis": "Laporan abuse terkirim dan punya nomor tiket", "allowed": true, "milestone": true, "needs_ref_id": true},
+    {"code": "ACT_ADUAN", "points": 3, "class": "SEMI", "group": "A.5", "basis": "Aduan Komdigi/TrustPositif terkirim dan punya nomor aduan", "allowed": true, "milestone": true, "needs_ref_id": true},
+    {"code": "ACT_ACK", "points": 4, "class": "SEMI", "group": "A.5", "basis": "Abuse desk membalas secara resmi", "allowed": true, "milestone": true},
+    {"code": "ACT_AD", "points": 5, "class": "JURI", "group": "A.5", "basis": "Iklan dicabut, app di-remove, atau PG suspend", "allowed": true, "milestone": true},
+    {"code": "ACT_NXDOMAIN", "points": 5, "class": "AUTO", "group": "A.5", "basis": "Domain NXDOMAIN atau 5xx permanen setelah tindakan", "allowed": true, "milestone": true},
+    {"code": "ACT_BLOCK", "points": 5, "class": "AUTO", "group": "A.5", "basis": "Blokir terverifikasi dari jejaring Indonesia", "allowed": true, "milestone": true},
+    {"code": "ACT_MULTIRAIL", "points": 5, "class": "SEMI", "group": "A.5", "basis": ">=2 jalur tindakan aktif sekaligus", "allowed": true, "milestone": true},
+    {"code": "ACT_FULL", "points": 5, "class": "JURI", "group": "A.5", "basis": "Klaster >=10 + payment rail + >=2 takedown + dossier reproducible", "allowed": true, "milestone": true}
+  ],
+  "scoring_rules": {
+    "_source": "Handbook section 6.1",
+    "cap_per_cluster": 20,
+    "full_value_clusters_per_team": 4,
+    "cluster_5th_and_later_multiplier": 0.5,
+    "points_5_require_valid_item_with_points_1_to_4_in_same_submission": true,
+    "juri_items_require_valid_auto_item_in_same_submission": true,
+    "act_milestones_take_highest_not_sum": true,
+    "duplicate_cluster_confirmation_credit": {"multiplier": 0.1, "max_points": 5},
+    "attribution": "KLASTER_* points go to the first reporter of the cluster; dossier and action points (KLASTER_DOSSIER, KLASTER_10, PAY_*, ACT_*) go to the best evidence package (open question: KLASTER_10/KLASTER_DOSSIER appear in both groups)",
+    "full_point_submissions_per_team": 60,
+    "submission_61_plus_multiplier": 0.5,
+    "cooldown_minutes_between_new_submissions": 5,
+    "max_evidence_updates_per_submission": 5,
+    "resubmitting_same_domain": "idempotent: no extra points, does not consume the cooldown"
+  },
+  "penalties": {
+    "_source": "Handbook section 9",
+    "dead_parked_or_non_judol_reported_in_bulk": "[KOREKSI] -2 per finding; 3x -> [DQ]",
+    "subdomain_farming": "[KOREKSI] subdomains beyond the first seed earn confirmation credit only"
+  },
+  "category_claim_values": ["judol", "penipuan", "ilegal_lain", "tidak_yakin"]
+}

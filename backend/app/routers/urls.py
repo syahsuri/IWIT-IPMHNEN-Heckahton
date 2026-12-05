@@ -9,7 +9,7 @@ from app.schemas.urls import RelatedMatch, UrlBatchRequest, URLCheckOut, UrlDupl
 from app.services.csv_storage import Storage
 from app.services.duplicate_detector import INTERNAL_SCOPE_NOTE, find_matches
 from app.services.submission_service import submission_order
-from app.services.url_normalizer import base_domain, url_relation, validate_url
+from app.services.url_normalizer import InvalidURLError, base_domain, seed_domain, url_relation, validate_url
 
 router = APIRouter(prefix="/api/urls", tags=["urls"])
 
@@ -35,11 +35,18 @@ def check_batch(body: UrlBatchRequest, storage: StorageDep):
 
 def _check_fields(url: str) -> dict:
     result = validate_url(url)
+    seed = None
+    if result.valid and result.normalized:
+        try:
+            seed = seed_domain(result.normalized)
+        except InvalidURLError:
+            seed = None
     return {
         "original": result.original,
         "valid": result.valid,
         "normalized": result.normalized,
         "domain": result.domain,
+        "seed_domain": seed,
         "error_code": result.error_code,
         "error_message": result.error_message,
     }

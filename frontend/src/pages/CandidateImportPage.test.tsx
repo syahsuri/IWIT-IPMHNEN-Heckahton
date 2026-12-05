@@ -60,12 +60,12 @@ describe("CandidateImportPage", () => {
       },
     });
     await uploadFile();
-    await userEvent.click(await screen.findByRole("button", { name: "Import 2 candidates" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Import 2 new" }));
     expect(await screen.findByText("2 candidates imported")).toBeInTheDocument();
     expect(screen.getByText(/backup/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View candidates" })).toHaveAttribute("href", "/candidates");
     const commit = calls.find((c) => c.path === "/api/import/candidates/commit")!;
-    expect(commit.body).toEqual({ token: "0123456789abcdef0123456789abcdef", include_duplicates: false });
+    expect(commit.body).toEqual({ token: "0123456789abcdef0123456789abcdef", include_duplicates: false, update_existing: true });
   });
 
   it("can include internal duplicates", async () => {
@@ -77,10 +77,43 @@ describe("CandidateImportPage", () => {
       },
     });
     await uploadFile();
-    await userEvent.click(await screen.findByRole("checkbox", { name: /also import rows already recorded/i }));
-    await userEvent.click(screen.getByRole("button", { name: "Import 4 candidates" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /merge newer info/i }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /also import rows already recorded/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Import 4 new" }));
     await waitFor(() => expect(commits).toHaveLength(1));
-    expect(commits[0].body).toMatchObject({ include_duplicates: true });
+    expect(commits[0].body).toMatchObject({ include_duplicates: true, update_existing: false });
+  });
+
+  it("merges a teammate's newer info into existing candidates", async () => {
+    const base = importPreviewFixture();
+    const updateRow = {
+      ...base.rows[1],
+      status: "update" as const,
+      changes: [{ field: "internal_status", old: "New", new: "Approved" }],
+    };
+    const commits: MockRequest[] = [];
+    setup({
+      "POST /api/import/candidates/preview": importPreviewFixture({
+        counts: { new: 0, update: 1, duplicate_existing: 0, duplicate_in_file: 0, invalid: 0 },
+        rows: [updateRow],
+        total_rows: 1,
+      }),
+      "POST /api/import/candidates/commit": (req: MockRequest) => {
+        commits.push(req);
+        return { created: 0, updated: 1, unchanged: 0, skipped_duplicates: 0, skipped_invalid: 0, created_ids: [], file_name: "batch.csv" };
+      },
+    });
+    await uploadFile();
+    expect(await screen.findByText("Will update", { selector: "dt" })).toBeInTheDocument();
+    expect(screen.getByText(/New → Approved/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Import 0 new, update 1" }));
+    expect(await screen.findByText("0 candidates imported, 1 updated")).toBeInTheDocument();
+    expect(commits[0].body).toMatchObject({ update_existing: true });
+  });
+
+  it("offers an export for exchanging with a teammate", async () => {
+    setup();
+    expect(await screen.findByRole("link", { name: /export my candidates/i })).toHaveAttribute("href", "/api/reports/candidates?format=csv");
   });
 
   it("disables importing when no row is importable", async () => {
@@ -92,7 +125,7 @@ describe("CandidateImportPage", () => {
       }),
     });
     await uploadFile();
-    expect(await screen.findByRole("button", { name: "Import 0 candidates" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Import 0 new" })).toBeDisabled();
   });
 
   it("shows file problems from the API", async () => {
@@ -111,7 +144,7 @@ describe("CandidateImportPage", () => {
       "POST /api/import/candidates/commit": reply(404, { detail: "This import preview has expired.", code: "import_not_found" }),
     });
     await uploadFile();
-    await userEvent.click(await screen.findByRole("button", { name: "Import 2 candidates" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Import 2 new" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("expired");
   });
 

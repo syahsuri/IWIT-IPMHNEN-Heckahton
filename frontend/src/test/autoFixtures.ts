@@ -10,8 +10,10 @@ export function autoJobFixture(overrides: Partial<AutoJob> = {}): AutoJob {
     started_at: "2026-12-05T00:10:00+07:00",
     finished_at: "2026-12-05T00:12:00+07:00",
     message: "Done: found 12, added 9, checked 9, reachable 4, AI-assessed 0, likely illegal 0, errors 0.",
-    progress: { found: 12, added: 9, skipped: 3, checked: 9, reachable: 4, assessed: 0, likely_illegal: 0, errors: 0 },
+    progress: { found: 12, added: 9, skipped: 3, checked: 9, reachable: 4, assessed: 0, likely_illegal: 0, errors: 0, rejected: 5 },
     log: ["00:10:01 'gacor': 12 domain(s) in the logs, 9 new, 4 reachable"],
+    rejected: [{ host: "gacor-dead.com", reason: "Down (connection refused)", source: "Auto crt.sh: gacor" }],
+    warnings: [],
     created_ids: ["CAN-000010"],
     ...overrides,
   };

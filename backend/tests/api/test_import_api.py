@@ -35,7 +35,7 @@ def test_preview_maps_columns_and_classifies_rows(client):
     body = preview(client)
     assert body["file_name"] == "candidates.csv"
     assert body["total_rows"] == 6
-    assert body["counts"] == {"new": 2, "duplicate_existing": 1, "duplicate_in_file": 1, "invalid": 2}
+    assert body["counts"] == {"new": 2, "update": 1, "duplicate_existing": 0, "duplicate_in_file": 1, "invalid": 2}
     mapping = {m["column"]: m["field"] for m in body["columns"]}
     assert mapping["Website"] == "original_url"
     assert mapping["Review status"] == "internal_status"
@@ -50,8 +50,10 @@ def test_preview_maps_columns_and_classifies_rows(client):
     assert rows[2]["values"]["internal_status"] == "Investigating"
     assert rows[2]["values"]["priority"] == "High"
     assert rows[2]["values"]["discovery_date"] == "2026-11-20"
-    assert rows[3]["status"] == "duplicate_existing"
+    # tokobudi.id is recorded without category/researcher/date: the file fills them in
+    assert rows[3]["status"] == "update"
     assert rows[3]["existing_id"] == "CAN-000001"
+    assert {c["field"] for c in rows[3]["changes"]} == {"category", "researcher", "discovery_date"}
     assert rows[4]["status"] == "duplicate_in_file"
     assert rows[4]["first_row"] == 2
     assert rows[5]["status"] == "invalid"

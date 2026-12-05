@@ -74,7 +74,7 @@ def preview_import(storage: StorageDep, file: UploadFile = File(...)):
 @router.post("/api/import/candidates/commit", response_model=ImportResultOut, tags=["import"])
 def commit_import(body: ImportCommitIn, storage: StorageDep, actor: ActorDep):
     """Write the rows of a previewed import (backup first, all-or-nothing)."""
-    return import_service.commit(storage, body.token, body.include_duplicates, actor)
+    return import_service.commit(storage, body.token, body.include_duplicates, actor, update_existing=body.update_existing)
 
 
 @router.get("/api/import/candidates/template", tags=["import"])

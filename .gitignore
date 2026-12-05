@@ -18,6 +18,11 @@ data/.locks/
 data/evidence_files/
 data/.imports/
 data/intel/
+data/raw/
+data/signals/
+data/cases/
+data/dossiers/
+data/screenshots/
 !data/backups/.gitkeep
 
 # Editors / OS

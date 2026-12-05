@@ -46,6 +46,18 @@ class JobProgressOut(BaseModel):
     assessed: int
     likely_illegal: int
     errors: int
+    rejected: int = 0
+
+
+class RejectedHostOut(BaseModel):
+    host: str
+    reason: str
+    source: str
+
+
+class KeywordHintsOut(BaseModel):
+    defaults: list[str]
+    generic: list[str]
 
 
 class JobOut(BaseModel):
@@ -60,6 +72,8 @@ class JobOut(BaseModel):
     progress: JobProgressOut
     log: list[str]
     created_ids: list[str]
+    rejected: list[RejectedHostOut] = []
+    warnings: list[str] = []
 
 
 class SeedOut(BaseModel):

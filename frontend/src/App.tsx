@@ -15,6 +15,8 @@ const DiscoveryPage = lazy(() => import("@/pages/DiscoveryPage"));
 const CandidatesPage = lazy(() => import("@/pages/CandidatesPage"));
 const CandidateImportPage = lazy(() => import("@/pages/CandidateImportPage"));
 const CandidateDetailPage = lazy(() => import("@/pages/CandidateDetailPage"));
+const CasesPage = lazy(() => import("@/pages/CasesPage"));
+const CaseDetailPage = lazy(() => import("@/pages/CaseDetailPage"));
 const ReportsPage = lazy(() => import("@/pages/ReportsPage"));
 const ResearchPage = lazy(() => import("@/pages/ResearchPage"));
 const SubmissionsPage = lazy(() => import("@/pages/SubmissionsPage"));
@@ -29,6 +31,8 @@ export function AppRoutes() {
         <Route path="candidates" element={<CandidatesPage />} />
         <Route path="candidates/import" element={<CandidateImportPage />} />
         <Route path="candidates/:candidateId" element={<CandidateDetailPage />} />
+        <Route path="cases" element={<CasesPage />} />
+        <Route path="cases/:caseId" element={<CaseDetailPage />} />
         <Route path="discovery" element={<DiscoveryPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="research" element={<ResearchPage />} />

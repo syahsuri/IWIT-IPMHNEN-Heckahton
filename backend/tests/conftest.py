@@ -14,8 +14,13 @@ def _default_timezone(monkeypatch):
     # Never read the developer's backend/.env (it may hold a real AI key) and
     # never reach a real AI service from tests.
     monkeypatch.setenv("IWIT_IGNORE_ENV_FILE", "1")
-    for name in ("IWIT_AI_API_KEY", "IWIT_AI_BASE_URL", "IWIT_AI_MODEL"):
+    for name in ("IWIT_AI_API_KEY", "IWIT_AI_BASE_URL", "IWIT_AI_MODEL", "IWIT_AI_RPM"):
         monkeypatch.delenv(name, raising=False)
+    # The AI rate limiter is process-wide: start every test with an empty window.
+    from app.services import ai_service
+
+    ai_service.limiter.reset()
+    monkeypatch.setattr(ai_service, "sleep", lambda seconds: None)  # 429 back-off is instant in tests
 
 
 @pytest.fixture

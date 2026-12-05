@@ -186,6 +186,46 @@ def test_keyword_matching_uses_word_boundaries():
     assert sc.keyword_hits("Main SLOT dan togel")["Judi Online"] == ["slot", "togel"]
 
 
+def test_one_indicator_is_not_a_category():
+    assert sc.keyword_hits("Login") == {}  # a login link is not phishing
+    assert sc.keyword_hits("Login untuk klaim hadiah")["Phishing/Penipuan"] == ["klaim hadiah", "login", "hadiah"]
+
+
+def test_body_signals_ignore_title_and_host_names(settings):
+    page = html(
+        "<title>Slot Gacor Maxwin</title><body>Selamat datang di slot-gacor-maxwin.com "
+        "dan https://togel-rtp.net/daftar - toko sepatu</body>"
+    )
+    snap = sc.check_site("slot-gacor-maxwin.com", settings, make_client({"https://slot-gacor-maxwin.com": page}))
+    assert snap.keyword_hits["Judi Online"]  # the title still shows in the overview
+    assert snap.body_hits == {} and sc.signal_words(snap) == []
+    snap = sc.check_site("slotgacor.id", settings, make_client({"https://slotgacor.id": html(JUDOL_PAGE)}))
+    assert len(sc.signal_words(snap)) >= 5 and sc.signal_words(snap, "Unknown") == sc.signal_words(snap, "Judi Online")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "This domain has expired. Renew it now.",
+        "The domain is managed by Example Registrar",
+        "Срок регистрации домена example.ru истёк",
+        "Parked Domain name on Hostinger DNS system",
+        "Future home of something quite cool.",
+    ],
+)
+def test_expired_and_registrar_parking_pages_are_parked(settings, body):
+    snap = sc.check_site("old.id", settings, make_client({"https://old.id": html(f"<body>{body}</body>")}))
+    assert snap.status is SiteStatus.PARKED
+
+
+def test_host_name_stripping_is_linear_on_huge_tokens():
+    import time
+
+    started = time.perf_counter()
+    sc.strip_hostnames("a-" * 700_000 + "x" * 1_000_000)
+    assert time.perf_counter() - started < 5
+
+
 def test_base_domain_and_relations():
     assert base_domain("blog.tokobudi.id") == "tokobudi.id"
     assert base_domain("toko.co.id") == "toko.co.id"

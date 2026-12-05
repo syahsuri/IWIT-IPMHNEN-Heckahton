@@ -302,6 +302,48 @@ def triage(
     return result
 
 
+def record_checks(
+    storage: Storage,
+    entries: list[tuple[Candidate, SiteSnapshot, AIAssessment | None]],
+    actor: str,
+    save_evidence: bool = True,
+) -> list[TriageItem]:
+    """Store site checks (and AI assessments) that were made *before* the candidates were recorded.
+
+    Used by auto-discovery's quality gate: hosts are checked first and only the ones that pass
+    become candidates, so their results are attached here without contacting the sites again.
+    """
+    if not entries:
+        return []
+    items: list[TriageItem] = []
+    changes: dict[str, dict[str, Any]] = {}
+    for candidate, snap, assessment in entries:
+        _save_intel(storage, candidate.id, site=snap, ai=assessment)
+        fields = _site_fields(snap)
+        item = TriageItem(
+            id=candidate.id, normalized_url=candidate.normalized_url,
+            site_status=snap.status, site_note=snap.note, final_url=snap.final_url,
+        )
+        if assessment is not None:
+            fields.update(_ai_fields(assessment))
+            item.ai_category, item.ai_verdict = assessment.category, assessment.verdict.value
+            item.ai_confidence, item.ai_summary = assessment.confidence, assessment.summary
+        changes[candidate.id] = fields
+        items.append(item)
+    if save_evidence:
+        evidence = _save_snapshots_as_evidence(storage, [(c, s) for c, s, _ in entries], actor)
+        for item in items:
+            item.evidence_id = evidence.get(item.id)
+    _write_fields(storage, changes)
+    ids = [item.id for item in items]
+    assessed = sum(1 for _, _, a in entries if a is not None)
+    log_activity(
+        storage, actor, "candidate.triaged", "candidate", ",".join(ids)[:50],
+        f"{len(ids)} candidates checked before recording; AI assessments {assessed}; ids: {', '.join(ids)}",
+    )
+    return items
+
+
 def _notes(storage: Storage, candidate: Candidate) -> str:
     parts = [candidate.evidence_notes, candidate.reviewer_notes]
     for evidence in storage.evidence.view().models:
